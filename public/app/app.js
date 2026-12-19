@@ -545,7 +545,15 @@ function stepQty(d) {
 
 // ----------------------------------------------------------------- scanner
 const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'code_93', 'itf', 'codabar', 'qr_code', 'data_matrix'];
-const scan = { stream: null, detector: null, native: true, running: false, paused: false, last: '', lastAt: 0, canvas: null, wake: null, torch: false };
+const scan = {
+  stream: null, detector: null, native: true, running: false, paused: false, last: '', lastAt: 0, canvas: null, wake: null, torch: false,
+  // Manual mode (default): the camera only aims; the code in the frame is counted when the "Scanner" button
+  // is pressed, so the worker can move from label to label without triggering on the way.
+  auto: LS.get('scanAuto', false),
+  seen: '', seenAt: 0, // last code found in the frame (manual mode), shown to the worker before they press
+  armedUntil: 0, // button pressed with no code in the frame yet: take the next one found before this time
+};
+const SEEN_MS = 600; // a code counts as "in the frame" this long after its last detection
 
 function loadScript(src) {
   return new Promise((resolve, reject) => {
@@ -592,7 +600,7 @@ async function openScanner() {
   try {
     await getDetector();
     await startCamera();
-    $('scan-msg').textContent = 'Visez un code-barres avec la caméra';
+    applyScanMode();
     scan.running = true;
     scan.paused = false;
     tick();
@@ -635,6 +643,7 @@ function resumeScanner() {
   if (!scan.stream) return;
   scan.lastAt = Date.now(); // the label just counted is probably still in view: ignore it for a moment
   scan.paused = false;
+  applyScanMode();
   $('video').play().catch(() => {});
   tick();
 }
@@ -698,19 +707,69 @@ async function tick() {
     if (video.readyState >= 2) {
       const source = frameCrop(video);
       const codes = source ? await scan.detector.detect(source) : [];
-      if (codes.length && scan.running && !scan.paused) onScanned(pickCode(codes, source).rawValue);
+      const code = codes.length ? String(pickCode(codes, source).rawValue).trim() : '';
+      if (scan.running && !scan.paused) {
+        if (scan.auto) { if (code) onScanned(code); }
+        else if (code && Date.now() < scan.armedUntil) onScanned(code, true);
+        else if (code) setSeen(code);
+        else if (scan.seen && Date.now() - scan.seenAt > SEEN_MS) setSeen('');
+        if (!code && scan.armedUntil && Date.now() >= scan.armedUntil) {
+          scan.armedUntil = 0;
+          $('scan-msg').textContent = 'Aucun code dans le cadre';
+        }
+      }
     }
   } catch {}
   ticking = false;
   if (scan.running && !scan.paused) setTimeout(tick, scan.native ? 120 : 200);
 }
 
-function onScanned(raw) {
+/** Manual mode: show which code is in the frame, so the worker knows what the button will count. */
+function setSeen(code) {
+  const now = Date.now();
+  if (code) scan.seenAt = now;
+  if (code === scan.seen) return;
+  scan.seen = code;
+  $('s-scan').querySelector('.frame').classList.toggle('seen', !!code);
+  if (scan.auto || scan.armedUntil > now) return;
+  if (!code) { $('scan-msg').textContent = 'Placez le code-barres dans le cadre, puis appuyez sur Scanner'; return; }
+  const p = findByBarcode(code);
+  $('scan-msg').textContent = p ? '✓ ' + (p[2] || p[1]) : code + ' (inconnu)';
+}
+
+/** The "Scanner" button: count the code in the frame now, or the next one found within 2 s. */
+function shoot() {
+  if (!scan.running || scan.paused) return;
+  if (scan.seen && Date.now() - scan.seenAt <= SEEN_MS) { onScanned(scan.seen, true); return; }
+  scan.armedUntil = Date.now() + 2000;
+  $('scan-msg').textContent = 'Recherche du code…';
+}
+
+function applyScanMode() {
+  $('scan-mode').textContent = scan.auto ? 'AUTO' : 'MANUEL';
+  $('scan-mode').classList.toggle('on', scan.auto);
+  $('scan-shoot').hidden = scan.auto;
+  scan.armedUntil = 0;
+  scan.seen = '';
+  $('s-scan').querySelector('.frame').classList.remove('seen');
+  $('scan-msg').textContent = scan.auto ? 'Visez un code-barres avec la caméra' : 'Placez le code-barres dans le cadre, puis appuyez sur Scanner';
+}
+
+function toggleScanMode() {
+  scan.auto = !scan.auto;
+  LS.set('scanAuto', scan.auto);
+  applyScanMode();
+  toast(scan.auto ? 'Mode automatique : le code est lu dès qu’il est dans le cadre' : 'Mode manuel : appuyez sur Scanner pour lire le code');
+}
+
+function onScanned(raw, manual = false) {
   const code = String(raw).trim();
   if (!code) return;
   const now = Date.now();
-  // Ignore the same label for a moment after the scanner resumes, so it is not counted twice by accident.
-  if (code === scan.last && now - scan.lastAt < 3000) return;
+  // Auto mode: ignore the same label for a moment after the scanner resumes, so it is not counted twice
+  // by accident. A press of the button is deliberate, so it always counts.
+  if (!manual && code === scan.last && now - scan.lastAt < 3000) return;
+  scan.armedUntil = 0;
   scan.last = code;
   scan.lastAt = now;
   scan.paused = true;
@@ -830,6 +889,8 @@ function bind() {
 
   $('scan-close').addEventListener('click', () => { stopScanner(); show('s-home'); });
   $('scan-torch').addEventListener('click', toggleTorch);
+  $('scan-mode').addEventListener('click', toggleScanMode);
+  $('scan-shoot').addEventListener('click', shoot);
   $('scan-search').addEventListener('click', () => { stopScanner(); show('s-home'); $('q').focus(); });
 
   // Android back button: close sheet / scanner instead of leaving the app.

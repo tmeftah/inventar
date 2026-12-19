@@ -97,7 +97,12 @@ input:focus { outline: none; border-color: var(--blue); }
 .round { width: 48px; height: 48px; border-radius: 50%; border: 0; background: rgba(0,0,0,.55); color: #fff; font-size: 1.2rem; }
 .round.on { background: #ffd54f; color: #000; }
 .scan-bottom { position: absolute; left: 0; right: 0; bottom: 0; padding: 1rem .75rem calc(1rem + env(safe-area-inset-bottom)); text-align: center; color: #fff; }
-.scan-bottom p { margin: 0 0 .75rem; text-shadow: 0 1px 2px #000; font-weight: 600; }
+.scan-bottom p { margin: 0 0 .75rem; text-shadow: 0 1px 2px #000; font-weight: 600; min-height: 1.35em; }
+.scan-bottom .btn { display: block; width: 100%; max-width: 420px; margin: 0 auto .6rem; }
+.btn.shoot { min-height: 72px; font-size: 1.3rem; }
+.round.mode { width: auto; min-width: 48px; padding: 0 .7rem; border-radius: 24px; font-size: .8rem; font-weight: 700; }
+.round.mode.on { background: var(--green); color: #fff; }
+.frame.seen { border-color: #69f0ae; }
 
 /* Sheets */
 .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10; display: flex; align-items: flex-end; }
