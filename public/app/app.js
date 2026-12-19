@@ -17,7 +17,7 @@ const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toL
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 const fmtQty = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000).replace('.', ','));
 const fmtTime = (iso) => { const d = new Date(iso); return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); };
-const parseQty = (s) => { const v = String(s).trim().replace(',', '.'); return v === '' ? NaN : Number(v); };
+const parseQty = (s) => { const v = String(s).trim().replace(/\s/g, '').replace(',', '.').replace(/^[−–]/, '-'); return v === '' ? NaN : Number(v); };
 
 let toastTimer;
 function toast(msg, kind = '') {
@@ -105,6 +105,7 @@ const S = {
   byCode: new Map(),
   hay: null, // normalised search strings, built on first search
   recent: [], // newest first, this device only
+  saleMode: LS.get('saleMode', false), // sales staff record sold items as negative quantities
   totals: new Map(), // "areaId|productKey" -> qty counted on this device
   syncing: false,
   online: navigator.onLine,
@@ -366,7 +367,7 @@ async function loadCounts() {
   }
 }
 
-async function saveCount(product, barcode, qty) {
+async function saveCount(product, barcode, qty, note = '') {
   const c = {
     uid: uid(),
     productId: product ? product[0] : null,
@@ -377,7 +378,7 @@ async function saveCount(product, barcode, qty) {
     areaName: S.area.name,
     counter: S.name,
     qty,
-    note: '', // counters don't enter notes; the admin can add one in the grid
+    note, // 'Vente' for sales; otherwise empty (the admin can add notes in the grid)
     countedAt: new Date().toISOString(),
     st: 'p',
   };
@@ -548,7 +549,7 @@ function renderSync() {
 function renderRecent() {
   const list = S.recent.slice(0, 40);
   $('recent').innerHTML = list
-    .map((c, i) => `<button class="item" type="button" data-i="${i}"><span class="dot ${c.st === 's' ? '' : c.st}"></span><span class="main"><span class="t">${esc(c.designation || 'Code-barres inconnu')}</span><span class="s">${esc(c.code || c.barcode)} · ${esc(c.areaName)} · ${fmtTime(c.countedAt)}</span></span><span class="q">${fmtQty(c.qty)}</span></button>`)
+    .map((c, i) => `<button class="item" type="button" data-i="${i}"><span class="dot ${c.st === 's' ? '' : c.st}"></span><span class="main"><span class="t">${esc(c.designation || 'Code-barres inconnu')}</span><span class="s">${esc(c.code || c.barcode)} · ${esc(c.areaName)} · ${fmtTime(c.countedAt)}</span></span><span class="q${c.qty < 0 ? ' neg' : ''}">${c.qty < 0 ? '−' + fmtQty(-c.qty) : fmtQty(c.qty)}${c.qty < 0 ? '<span class="tag">vente</span>' : ''}</span></button>`)
     .join('');
   $('recent-empty').hidden = list.length > 0;
   $('recent-count').textContent = S.recent.length ? `(${S.recent.length})` : '';
@@ -598,8 +599,9 @@ function openSheet(product, barcode, fromScan) {
     $('p-name').className = 'p-name p-unknown';
     $('p-meta').textContent = barcode + ' — absent de la liste des articles. Vous pouvez quand même le compter.';
   }
-  $('p-here').textContent = here ? `Déjà compté ici sur ce téléphone : ${fmtQty(here)}` : '';
+  $('p-here').textContent = here ? `Déjà compté ici sur ce téléphone : ${here < 0 ? '−' + fmtQty(-here) : fmtQty(here)}` : '';
   $('qty').value = '';
+  setSaleMode(S.saleMode);
   $('sheet').hidden = false;
   setTimeout(() => $('qty').focus(), 30);
 }
@@ -612,23 +614,38 @@ function closeSheet() {
   if (ctx && ctx.fromScan && !$('s-scan').hidden) resumeScanner();
 }
 
+/** Sale mode: the quantity typed is the number sold and is saved as a negative count. Remembered on the phone. */
+function setSaleMode(on) {
+  S.saleMode = !!on;
+  LS.set('saleMode', S.saleMode);
+  document.querySelectorAll('#q-mode button').forEach((b) => b.classList.toggle('on', (b.dataset.mode === 'sale') === S.saleMode));
+  $('f-qty').classList.toggle('sale', S.saleMode);
+  $('q-save').textContent = S.saleMode ? 'Enregistrer la vente' : 'Enregistrer';
+  $('qty').placeholder = S.saleMode ? 'Qté vendue' : 'Qté';
+}
+
 async function submitSheet(e) {
   e.preventDefault();
   if (!sheetCtx) return;
-  const qty = parseQty($('qty').value);
-  if (!Number.isFinite(qty) || qty < 0) { toast('Saisissez une quantité', 'bad'); $('qty').focus(); return; }
-  if (qty >= 100000 && !(await confirmBox(`La quantité ${fmtQty(qty)} est très élevée. Est-elle correcte ?`, 'Oui, enregistrer'))) { $('qty').focus(); return; }
+  let qty = parseQty($('qty').value);
+  // Count mode accepts 0 (nothing on the shelf) and a typed negative; a sale needs a quantity.
+  if (!Number.isFinite(qty) || (S.saleMode && qty === 0)) { toast('Saisissez une quantité', 'bad'); $('qty').focus(); return; }
+  if (S.saleMode) qty = -Math.abs(qty);
+  if (Math.abs(qty) >= 100000 && !(await confirmBox(`La quantité ${fmtQty(qty)} est très élevée. Est-elle correcte ?`, 'Oui, enregistrer'))) { $('qty').focus(); return; }
   const ctx = sheetCtx;
   if (!ctx) return;
-  await saveCount(ctx.product, ctx.barcode, qty);
-  toast(`✓ ${fmtQty(qty)} × ${ctx.product ? ctx.product[2] || ctx.product[1] : ctx.barcode}`, 'good');
+  await saveCount(ctx.product, ctx.barcode, qty, qty < 0 ? 'Vente' : '');
+  const what = ctx.product ? ctx.product[2] || ctx.product[1] : ctx.barcode;
+  toast(qty < 0 ? `✓ Vente : −${fmtQty(-qty)} × ${what}` : `✓ ${fmtQty(qty)} × ${what}`, 'good');
   if (!ctx.fromScan) { $('q').value = ''; renderSearch(); }
   closeSheet();
 }
 
 function stepQty(d) {
   const cur = parseQty($('qty').value);
-  const next = Math.max(0, (Number.isFinite(cur) ? cur : 0) + d);
+  const c = Number.isFinite(cur) ? cur : 0;
+  // Never step from a positive value into a negative one by accident (use the « Vente » switch).
+  const next = c >= 0 ? Math.max(0, c + d) : c + d;
   $('qty').value = fmtQty(next);
 }
 
@@ -958,6 +975,12 @@ function bind() {
 
   $('f-qty').addEventListener('submit', submitSheet);
   $('q-cancel').addEventListener('click', closeSheet);
+  $('q-mode').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-mode]');
+    if (!b) return;
+    setSaleMode(b.dataset.mode === 'sale');
+    $('qty').focus();
+  });
   $('f-qty').addEventListener('click', (e) => {
     const b = e.target.closest('[data-step]');
     if (b) stepQty(Number(b.dataset.step));

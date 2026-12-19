@@ -95,15 +95,21 @@ All data is in `./data` (`inventar.db` plus `backups/`). The app also writes an 
 4. **Counters** open the URL in Chrome, enter the code, their name and their area, then scan or search. They can:
    - count the same product as many times as needed;
    - count unknown barcodes (the admin can assign them to a product later);
-   - delete their own entries from the “last entries” list.
+   - delete their own entries from the “last entries” list;
+   - record a **sale** while the shop stays open: switch the quantity sheet to *Vente (−)* and type the number sold. It is saved as a negative quantity with the note “Vente”. The switch stays on for that phone until it is switched back.
+     Only record sales of products that were **already counted**: a product sold before it was counted is already missing from the shelf. The admin flags such sales with ⚠.
 
    Bluetooth/USB barcode scanners that type like a keyboard also work in the search field (barcode + Enter).
 5. **Admin → Counts:**
    - Click rows to select them (Shift+click selects a range) and double-click a cell to edit counter, area, product code, quantity or note.
    - Rows are highlighted when the same product was counted more than once in one area (yellow), when the same counter entered the same quantity twice, which is likely a double scan (orange), and for unknown barcodes (red).
    - *Combine selected* merges entries of one product into a single entry. *Delete* removes entries. Originals are kept and can be restored with *Show deleted*.
-6. **Admin → Summary:** totals per product (with expected stock and the difference), per product and area, per area, or per counter. *Export Excel* writes all these views plus the raw entries into one workbook.
-7. **Next inventory:** Settings → *Start a new inventory* deletes all counts (after an automatic backup). Products and areas stay.
+   - Sales (negative quantities) are shown in purple; the *Ventes* chip lists only them. Totals are net (counted − sold). The admin can also type a negative quantity.
+   - Unknown barcode: click *Créer* in its Code cell, or type a product code into the cell (or into *New entry*). If no product has that code, the admin is asked whether to create it. A new product is linked to every unknown entry with a matching barcode.
+6. **Admin → Summary:** totals per product (with expected stock and the difference), per product and area, per area, or per counter. For products and areas, choose *Counted*, *Not counted* or *All*. *Compté (net)* is counted minus sold; *Ventes* shows what was sold during the count. *Export Excel* writes all these views plus the raw entries into one workbook.
+7. **Tables:** every column has a filter. Number columns take `5`, `>0`, `<=10`, `<>0` or a range `2..8`. The columns button shows or hides columns; the choice is kept in the browser. *Clear filters* resets everything.
+8. **Next inventory:** Settings → *Start a new inventory* deletes all counts (after an automatic backup). Products and areas stay.
+   Settings → *Delete all products* (or the bin in Products) empties the product list, after a backup. Counts are kept as unknown barcodes and are linked again when matching products are imported.
 
 ## Sample data and barcode labels
 

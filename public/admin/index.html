@@ -46,6 +46,10 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
     <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+    <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></symbol>
+    <symbol id="i-filter-x" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8zM16 16l5 5M21 16l-5 5"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol>
     <symbol id="i-logo" viewBox="0 0 24 24"><path d="M5 6v12M8.5 6v12M11 6v12M14.5 6v12M17 6v12M19.5 6v12"/></symbol>
   </svg>
 
@@ -130,14 +134,25 @@
               <option value="product_area">Article › Zone</option>
             </select>
           </label>
+          <label class="select" title="Filtrer par zone"><svg><use href="#i-areas"/></svg>
+            <select id="c-area"><option value="">Toutes les zones</option></select>
+          </label>
+          <label class="select" title="Filtrer par compteur"><svg><use href="#i-users"/></svg>
+            <select id="c-counter"><option value="">Tous les compteurs</option></select>
+          </label>
           <div class="chips">
             <label class="chip c-dup" title="Même article compté plusieurs fois dans une zone"><input type="checkbox" id="c-dups"><svg><use href="#i-copy"/></svg>Doublons</label>
             <label class="chip c-unk" title="Code-barres absent de la liste des articles"><input type="checkbox" id="c-unknown"><svg><use href="#i-help"/></svg>Inconnus</label>
+            <label class="chip c-sale" title="Ventes saisies pendant l'inventaire (quantités négatives)"><input type="checkbox" id="c-sales"><svg><use href="#i-value"/></svg>Ventes</label>
+            <label class="chip" title="Saisies modifiées dans l'administration"><input type="checkbox" id="c-edited"><svg><use href="#i-pen"/></svg>Modifiés</label>
             <label class="chip" title="Afficher les saisies supprimées ou regroupées"><input type="checkbox" id="c-deleted"><svg><use href="#i-eye"/></svg>Supprimés</label>
           </div>
+          <button class="btn ghost small-btn" id="c-reset" hidden title="Effacer tous les filtres"><svg><use href="#i-filter-x"/></svg>Effacer les filtres</button>
           <span class="spacer"></span>
+          <span class="pill" id="c-info"></span>
           <label class="switch" title="Actualisation automatique toutes les 15 s"><input type="checkbox" id="c-auto" checked><i></i>Live</label>
           <button class="icon-btn" id="c-refresh" title="Actualiser"><svg><use href="#i-refresh"/></svg></button>
+          <button class="icon-btn" data-cols="counts" title="Colonnes affichées"><svg><use href="#i-columns"/></svg></button>
           <button class="icon-btn" id="c-csv" title="CSV de la vue"><svg><use href="#i-download"/></svg></button>
           <button class="btn primary" id="c-add"><svg><use href="#i-plus"/></svg>Saisie</button>
         </div>
@@ -147,6 +162,7 @@
             <span title="Même article compté plusieurs fois dans une zone"><i class="sw dup"></i>Doublon</span>
             <span title="Même compteur et même quantité : double scan probable"><i class="sw exact"></i>Double scan</span>
             <span title="Code-barres absent de la liste des articles"><i class="sw unk"></i>Inconnu</span>
+            <span title="Quantité négative : article vendu pendant l'inventaire. ⚠ = saisie avant le premier comptage de l'article"><i class="sw sale"></i>Vente</span>
             <span class="hint"><kbd>Maj</kbd>+clic plage · <kbd>Double-clic</kbd> modifier · <kbd>Suppr</kbd></span>
           </div>
         </div>
@@ -177,9 +193,16 @@
             <option value="area">Zone</option>
             <option value="counter">Compteur</option>
           </select>
-          <label class="chip" id="s-unc-wrap" title="Inclure les articles ou zones sans comptage"><input type="checkbox" id="s-uncounted"><svg><use href="#i-eye"/></svg>Non comptés</label>
+          <div class="seg" id="s-mode" title="Articles ou zones à afficher">
+            <button data-mode="counted" class="active">Comptés</button>
+            <button data-mode="uncounted">Non comptés</button>
+            <button data-mode="all">Tous</button>
+          </div>
+          <button class="btn ghost small-btn" id="s-reset" hidden title="Effacer tous les filtres"><svg><use href="#i-filter-x"/></svg>Effacer les filtres</button>
           <span class="spacer"></span>
+          <span class="pill" id="s-info"></span>
           <button class="icon-btn" id="s-refresh" title="Actualiser"><svg><use href="#i-refresh"/></svg></button>
+          <button class="icon-btn" data-cols="summary" title="Colonnes affichées"><svg><use href="#i-columns"/></svg></button>
           <a class="icon-btn" id="s-csv" href="#" title="Exporter la vue en CSV"><svg><use href="#i-download"/></svg></a>
           <a class="btn primary" href="/api/admin/export.xlsx" title="Toutes les feuilles"><svg><use href="#i-sheet"/></svg>Excel</a>
         </div>
@@ -190,9 +213,17 @@
       <section id="tab-products" class="tab" hidden>
         <div class="toolbar">
           <label class="search"><svg><use href="#i-search"/></svg><input id="p-search" type="search" placeholder="Rechercher…"></label>
+          <div class="seg" id="p-status" title="Articles à afficher">
+            <button data-status="all" class="active">Tous</button>
+            <button data-status="counted">Comptés</button>
+            <button data-status="uncounted">Non comptés</button>
+          </div>
           <label class="chip" title="Afficher les articles désactivés"><input type="checkbox" id="p-inactive"><svg><use href="#i-eye"/></svg>Inactifs</label>
-          <span class="pill" id="p-info"></span>
+          <button class="btn ghost small-btn" id="p-reset" hidden title="Effacer tous les filtres"><svg><use href="#i-filter-x"/></svg>Effacer les filtres</button>
           <span class="spacer"></span>
+          <span class="pill" id="p-info"></span>
+          <button class="icon-btn" data-cols="products" title="Colonnes affichées"><svg><use href="#i-columns"/></svg></button>
+          <button class="icon-btn danger-ico" id="p-wipe" title="Supprimer tous les articles"><svg><use href="#i-trash"/></svg></button>
           <button class="btn" id="p-add"><svg><use href="#i-plus"/></svg>Article</button>
           <label class="btn primary file" title="ou glissez un fichier CSV sur la page"><svg><use href="#i-upload"/></svg>Importer CSV<input type="file" id="p-file" accept=".csv,.txt,text/csv"></label>
         </div>
@@ -257,6 +288,13 @@
             <button class="btn danger block" type="submit">Effacer tous les comptages</button>
             <p class="muted small">Articles et zones conservés · sauvegarde automatique</p>
           </form>
+          <div class="card s-card danger-zone">
+            <div class="s-ico c4"><svg><use href="#i-products"/></svg></div>
+            <h3>Liste des articles</h3>
+            <p class="muted small">Vide la liste avant d'importer un nouveau fichier. Les comptages sont conservés comme codes inconnus et reliés automatiquement si l'article est réimporté.</p>
+            <button class="btn danger block" type="button" id="s-wipe">Supprimer tous les articles</button>
+            <p class="muted small">Sauvegarde automatique</p>
+          </div>
         </div>
       </section>
     </main>
@@ -285,7 +323,7 @@
       <datalist id="dl-products"></datalist>
       <div class="row2">
         <label>Zone <select id="e-area"></select></label>
-        <label>Quantité <input id="e-qty" type="text" inputmode="decimal" required></label>
+        <label>Quantité <input id="e-qty" type="text" inputmode="decimal" required placeholder="négatif = vente"></label>
       </div>
       <div class="row2">
         <label>Compteur <input id="e-counter" value="admin" required></label>
@@ -302,6 +340,7 @@
   <dialog id="d-product">
     <form method="dialog" id="f-product">
       <div class="d-head"><div class="k-ico"><svg><use href="#i-products"/></svg></div><h3>Nouvel article</h3></div>
+      <p class="muted small" id="n-hint" hidden></p>
       <div class="row2">
         <label>Code <input id="n-code" required></label>
         <label>Unité <input id="n-unit"></label>
@@ -312,6 +351,7 @@
         <label>Prix <input id="n-price" inputmode="decimal" placeholder="0,000"></label>
         <label>Stock attendu <input id="n-stock" inputmode="decimal"></label>
       </div>
+      <p class="error" id="n-err"></p>
       <div class="row">
         <button class="btn primary" value="ok">Ajouter</button>
         <button class="btn" value="cancel" formnovalidate>Annuler</button>
@@ -322,14 +362,20 @@
   <!-- Confirmation -->
   <dialog id="d-confirm" class="d-confirm">
     <form method="dialog">
-      <div class="d-head"><div class="k-ico warn"><svg><use href="#i-alert"/></svg></div><h3 id="cf-title">Confirmer</h3></div>
+      <div class="d-head"><div class="k-ico warn" id="cf-icon"><svg><use href="#i-alert"/></svg></div><h3 id="cf-title">Confirmer</h3></div>
       <p id="cf-text"></p>
+      <input id="cf-input" type="text" autocomplete="off" hidden>
       <div class="row safe">
         <button class="btn" value="cancel">Annuler</button>
         <button class="btn danger" value="ok" id="cf-ok">Confirmer</button>
       </div>
     </form>
   </dialog>
+
+  <div id="colpop" class="popover" hidden>
+    <div class="pop-head"><b>Colonnes</b><button type="button" class="link" id="cp-reset">Réinitialiser</button></div>
+    <div id="cp-list"></div>
+  </div>
 
   <div id="toast" class="toast" hidden></div>
 </body>

@@ -6,27 +6,27 @@ const LIVE = 'c.deleted_at IS NULL';
 const sql = {
   product: `
     SELECT p.id AS product_id, p.code, p.designation, p.barcode, p.unit, p.price, p.stock,
-           COALESCE(SUM(c.qty), 0) AS qty, COUNT(c.id) AS entries,
+           COALESCE(SUM(c.qty), 0) AS qty, COALESCE(-SUM(MIN(c.qty, 0)), 0) AS sold, COUNT(c.id) AS entries,
            COUNT(DISTINCT c.area_id) AS areas, GROUP_CONCAT(DISTINCT a.name) AS area_names,
            GROUP_CONCAT(DISTINCT c.counter) AS counters, p.active
     FROM products p
     LEFT JOIN counts c ON c.product_id = p.id AND ${LIVE}
     LEFT JOIN areas a  ON a.id = c.area_id
     GROUP BY p.id
-    HAVING entries > 0 OR @uncounted = 1
+    HAVING (entries > 0 AND @mode <> 2) OR (entries = 0 AND @mode <> 0)
     UNION ALL
     SELECT NULL, '(inconnu)', 'Code-barres inconnu', c.barcode, '', NULL, NULL,
-           SUM(c.qty), COUNT(c.id), COUNT(DISTINCT c.area_id), GROUP_CONCAT(DISTINCT a.name),
+           SUM(c.qty), -SUM(MIN(c.qty, 0)), COUNT(c.id), COUNT(DISTINCT c.area_id), GROUP_CONCAT(DISTINCT a.name),
            GROUP_CONCAT(DISTINCT c.counter), 1
     FROM counts c LEFT JOIN areas a ON a.id = c.area_id
-    WHERE ${LIVE} AND c.product_id IS NULL
+    WHERE ${LIVE} AND c.product_id IS NULL AND @mode <> 2
     GROUP BY c.barcode
     ORDER BY 2`,
   product_area: `
     SELECT a.name AS area, COALESCE(p.code, '(inconnu)') AS code,
            COALESCE(p.designation, 'Code-barres inconnu') AS designation,
            COALESCE(p.barcode, c.barcode) AS barcode, p.unit, p.price,
-           SUM(c.qty) AS qty, COUNT(c.id) AS entries, GROUP_CONCAT(DISTINCT c.counter) AS counters
+           SUM(c.qty) AS qty, -SUM(MIN(c.qty, 0)) AS sold, COUNT(c.id) AS entries, GROUP_CONCAT(DISTINCT c.counter) AS counters
     FROM counts c
     LEFT JOIN products p ON p.id = c.product_id
     LEFT JOIN areas a    ON a.id = c.area_id
@@ -43,7 +43,7 @@ const sql = {
     LEFT JOIN counts c   ON c.area_id = a.id AND ${LIVE}
     LEFT JOIN products p ON p.id = c.product_id
     GROUP BY a.id
-    HAVING entries > 0 OR (@uncounted = 1 AND a.active = 1)
+    HAVING (entries > 0 AND @mode <> 2) OR (entries = 0 AND a.active = 1 AND @mode <> 0)
     ORDER BY a.sort, a.name COLLATE NOCASE`,
   counter: `
     SELECT c.counter, COUNT(c.id) AS entries,
@@ -72,11 +72,18 @@ const stmts = Object.fromEntries(Object.entries(sql).map(([k, s]) => [k, db.prep
 
 const round = (n, d = 4) => (n === null || n === undefined ? null : Math.round(n * 10 ** d) / 10 ** d);
 
-export function summary(by, { uncounted = false } = {}) {
+const MODES = { counted: 0, all: 1, uncounted: 2 };
+
+/**
+ * mode: 'counted' (default), 'all' (counted + not counted) or 'uncounted' (only what has no count).
+ * Only the product and area views know about uncounted rows; the others always show counted rows.
+ */
+export function summary(by, { mode = 'counted', uncounted = false } = {}) {
   const stmt = stmts[by];
   if (!stmt || by === 'counts') throw Object.assign(new Error('Regroupement inconnu'), { statusCode: 400 });
-  const needsParam = sql[by].includes('@uncounted');
-  const rows = needsParam ? stmt.all({ uncounted: uncounted ? 1 : 0 }) : stmt.all();
+  const m = MODES[uncounted && mode === 'counted' ? 'all' : mode] ?? 0;
+  const needsParam = sql[by].includes('@mode');
+  const rows = needsParam ? stmt.all({ mode: m }) : stmt.all();
   for (const r of rows) {
     if ('price' in r) r.value = r.price === null ? null : round(r.qty * r.price, 2);
     if ('stock' in r) r.diff = r.stock === null ? null : round(r.qty - r.stock);
@@ -88,12 +95,12 @@ export function summary(by, { uncounted = false } = {}) {
 const COLUMNS = {
   product: [
     ['code', 'Code', 16], ['designation', 'Désignation', 40], ['barcode', 'Code-barres', 18], ['unit', 'Unité', 8],
-    ['qty', 'Compté', 11], ['stock', 'Attendu', 11], ['diff', 'Écart', 11], ['price', 'Prix', 10],
+    ['qty', 'Compté (net)', 11], ['sold', 'Ventes', 9], ['stock', 'Attendu', 11], ['diff', 'Écart', 11], ['price', 'Prix', 10],
     ['value', 'Valeur', 12], ['entries', 'Saisies', 9], ['area_names', 'Zones', 30], ['counters', 'Compteurs', 25],
   ],
   product_area: [
     ['area', 'Zone', 20], ['code', 'Code', 16], ['designation', 'Désignation', 40], ['barcode', 'Code-barres', 18],
-    ['unit', 'Unité', 8], ['qty', 'Compté', 11], ['price', 'Prix', 10], ['value', 'Valeur', 12],
+    ['unit', 'Unité', 8], ['qty', 'Compté (net)', 11], ['sold', 'Ventes', 9], ['price', 'Prix', 10], ['value', 'Valeur', 12],
     ['entries', 'Saisies', 9], ['counters', 'Compteurs', 25],
   ],
   area: [
@@ -126,7 +133,7 @@ export async function buildWorkbook() {
   const wb = new ExcelJS.Workbook();
   wb.created = new Date();
   for (const [key, title] of SHEETS) {
-    const rows = key === 'counts' ? stmts.counts.all() : summary(key, { uncounted: key === 'product' });
+    const rows = key === 'counts' ? stmts.counts.all() : summary(key, { mode: key === 'product' ? 'all' : 'counted' });
     const ws = wb.addWorksheet(title, { views: [{ state: 'frozen', ySplit: 1 }] });
     ws.columns = COLUMNS[key].map(([k, header, width]) => ({
       key: k,

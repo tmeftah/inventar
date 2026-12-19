@@ -118,6 +118,16 @@ input:focus { outline: none; border-color: var(--blue); }
 .qty-row { display: flex; gap: .5rem; }
 .qty-row input { text-align: center; font-size: 2rem; font-weight: 700; padding: .4rem; min-width: 0; }
 .btn.step { width: 72px; flex: none; font-size: 1.8rem; padding: 0; }
+/* Count / sale switch. A sale is stored as a negative quantity (the shop keeps selling during the count). */
+.q-mode { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: #eceff1; }
+.q-mode button { flex: 1; font: inherit; font-weight: 700; min-height: 44px; border: 0; border-radius: 9px; background: none; color: #546e7a; }
+.q-mode button.on { background: #fff; color: var(--blue); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+.q-mode button[data-mode="sale"].on { background: var(--red); color: #fff; }
+.sheet-card.sale { box-shadow: inset 0 4px 0 var(--red); }
+.sheet-card.sale .qty-row input { color: var(--red); border-color: var(--red); }
+.sheet-card.sale #q-save { background: var(--red); border-color: var(--red); }
+.item .q.neg { color: var(--red); }
+.item .q .tag { display: block; font-size: .7rem; font-weight: 700; text-transform: uppercase; text-align: right; }
 .row { display: flex; gap: .6rem; }
 .row .btn { flex: 1; }
 

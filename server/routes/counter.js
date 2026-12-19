@@ -77,7 +77,8 @@ const syncTx = db.transaction((device, items, deletes) => {
     const uid = str(it.uid, 64);
     const qty = Number(it.qty);
     const counter = str(it.counter, 80);
-    if (!uid || !counter || !Number.isFinite(qty) || qty < 0 || qty > 1e9) {
+    if (!uid || !counter || !Number.isFinite(qty) || Math.abs(qty) > 1e9) {
+      // Negative quantities are sales recorded while the shop stays open during the count.
       if (uid) rejected.push(uid);
       continue;
     }

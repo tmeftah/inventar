@@ -73,6 +73,23 @@ const q = {
       (SELECT MAX(received_at) FROM counts)                               AS last_sync`),
 };
 
+// Counts recorded with an unknown barcode are linked to a product as soon as one matches it
+// (by code or by one of its barcodes): after an import, a new product or a barcode change.
+const linkUnknownStmt = db.prepare(`
+  UPDATE counts SET product_id = (
+      SELECT p.id FROM products p
+      WHERE p.code = counts.barcode OR ('|' || p.barcode || '|') LIKE ('%|' || counts.barcode || '|%')
+      ORDER BY p.active DESC, (p.code = counts.barcode) DESC LIMIT 1),
+    updated_at = @now
+  WHERE product_id IS NULL AND barcode <> '' AND EXISTS (
+      SELECT 1 FROM products p
+      WHERE p.code = counts.barcode OR ('|' || p.barcode || '|') LIKE ('%|' || counts.barcode || '|%'))`);
+const linkUnknown = () => linkUnknownStmt.run({ now: nowIso() }).changes;
+
+function unknownProduct(reply, value) {
+  return reply.code(400).send({ error: `Aucun article avec le code ou code-barres « ${value} »`, unknownProduct: true, value });
+}
+
 function findProduct(codeOrBarcode) {
   const v = str(codeOrBarcode, 100);
   if (!v) return null;
@@ -128,9 +145,9 @@ export default async function adminRoutes(app) {
     adm.post('/api/admin/counts', async (req, reply) => {
       const b = req.body || {};
       const qty = Number(b.qty);
-      if (!Number.isFinite(qty) || qty < 0) return reply.code(400).send({ error: 'Quantité invalide' });
+      if (!Number.isFinite(qty) || Math.abs(qty) > 1e9) return reply.code(400).send({ error: 'Quantité invalide' });
       const productId = findProduct(b.product);
-      if (!productId && !str(b.barcode)) return reply.code(400).send({ error: 'Code article ou code-barres inconnu' });
+      if (!productId && !str(b.barcode)) return unknownProduct(reply, str(b.product, 100));
       const areaId = Number(b.area_id);
       const info = q.insertCount.run({
         uid: `admin-${crypto.randomUUID()}`,
@@ -153,7 +170,7 @@ export default async function adminRoutes(app) {
       const set = {};
       if ('qty' in b) {
         const qty = Number(b.qty);
-        if (!Number.isFinite(qty) || qty < 0) return reply.code(400).send({ error: 'Quantité invalide' });
+        if (!Number.isFinite(qty) || Math.abs(qty) > 1e9) return reply.code(400).send({ error: 'Quantité invalide' });
         set.qty = qty;
       }
       if ('area_id' in b) {
@@ -169,7 +186,7 @@ export default async function adminRoutes(app) {
       if ('note' in b) set.note = str(b.note, 500);
       if ('product' in b) {
         const pid = findProduct(b.product);
-        if (!pid) return reply.code(400).send({ error: `Aucun article avec le code ou code-barres « ${str(b.product)} »` });
+        if (!pid) return unknownProduct(reply, str(b.product, 100));
         set.product_id = pid;
       }
       const keys = Object.keys(set);
@@ -243,7 +260,7 @@ export default async function adminRoutes(app) {
 
     // ------------------------------------------------------------- reports
     adm.get('/api/admin/summary', async (req) =>
-      summary(req.query.by || 'product', { uncounted: req.query.uncounted === '1' })
+      summary(req.query.by || 'product', { mode: req.query.mode, uncounted: req.query.uncounted === '1' })
     );
 
     adm.get('/api/admin/export.xlsx', async (req, reply) => {
@@ -258,7 +275,7 @@ export default async function adminRoutes(app) {
 
     adm.get('/api/admin/export.csv', async (req, reply) => {
       const by = req.query.by || 'product';
-      const csv = summaryCsv(by, { uncounted: req.query.uncounted === '1' });
+      const csv = summaryCsv(by, { mode: req.query.mode, uncounted: req.query.uncounted === '1' });
       return sendFile(reply, `inventaire-${by}-${stamp()}.csv`, 'text/csv; charset=utf-8', csv);
     });
 
@@ -346,6 +363,7 @@ export default async function adminRoutes(app) {
             .prepare('UPDATE products SET active = 0, updated_at = ? WHERE active = 1 AND code NOT IN (SELECT code FROM import_codes)')
             .run(now).changes;
         }
+        result.linked = linkUnknown();
         bumpProductsVersion();
       })();
       return result;
@@ -359,8 +377,31 @@ export default async function adminRoutes(app) {
       const info = db
         .prepare('INSERT INTO products (code, designation, barcode, price, unit, stock) VALUES (?, ?, ?, ?, ?, ?)')
         .run(code, str(b.designation, 500), cleanBarcodes(b.barcode), parseNumber(b.price), str(b.unit, 50), parseNumber(b.stock));
+      const linked = linkUnknown();
       bumpProductsVersion();
-      return q.productById.get(info.lastInsertRowid);
+      return { ...q.productById.get(info.lastInsertRowid), linked };
+    });
+
+    // Empty the product list (e.g. before importing a new one). The database is archived first.
+    // Counts are kept: they become unknown barcodes and are linked again when a matching product comes back.
+    adm.post('/api/admin/products/delete-all', async (req, reply) => {
+      if (req.body?.confirm !== 'SUPPRIMER') return reply.code(400).send({ error: 'Tapez SUPPRIMER pour confirmer' });
+      const file = backupTo(path.join(config.backupDir, `before-products-delete-${stamp()}.db`));
+      const res = db.transaction(() => {
+        // SET expressions see the old row, so the product is still known while the barcode is computed.
+        const unlinked = db.prepare(`
+          UPDATE counts SET
+            barcode = CASE WHEN barcode <> '' THEN barcode ELSE COALESCE((
+              SELECT COALESCE(NULLIF(CASE WHEN instr(p.barcode, '|') > 0 THEN substr(p.barcode, 1, instr(p.barcode, '|') - 1)
+                                          ELSE p.barcode END, ''), p.code)
+              FROM products p WHERE p.id = counts.product_id), '') END,
+            product_id = NULL, updated_at = ?
+          WHERE product_id IS NOT NULL`).run(nowIso()).changes;
+        const removed = db.prepare('DELETE FROM products').run().changes;
+        bumpProductsVersion();
+        return { removed, unlinked };
+      })();
+      return { ...res, backup: path.basename(file) };
     });
 
     adm.patch('/api/admin/products/:id', async (req, reply) => {
@@ -388,7 +429,9 @@ export default async function adminRoutes(app) {
           now: nowIso(),
           id,
         });
+        const linked = 'code' in set || 'barcode' in set ? linkUnknown() : 0;
         bumpProductsVersion();
+        return { ...q.productById.get(id), linked };
       }
       return q.productById.get(id);
     });
