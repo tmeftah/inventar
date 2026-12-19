@@ -197,15 +197,37 @@ function indexProducts() {
   idle(() => { if (!S.hay) buildHay(); });
 }
 
-// Fields are joined with \u0001 so a "*" wildcard never runs from the code into the name or barcode.
+// Fields are joined with \u0001 so a "*" wildcard never runs from one field into the next.
 const SEP = '\u0001';
 
+/** A price padded to at least 2 decimals, never rounded: 12.5 -> "12.50", 9.405 -> "9.405". */
+function priceText(p) {
+  const n = Number(p);
+  if (!Number.isFinite(n)) return String(p);
+  const s = String(n);
+  const dec = s.includes('.') ? s.split('.')[1].length : 0;
+  return dec >= 2 ? s : n.toFixed(2);
+}
+
+/** A price as it may be typed: 12.5 -> "12.5 12,5 12.50 12,50". */
+function priceForms(p) {
+  if (p === null || p === undefined || p === '') return '';
+  const forms = new Set([String(p), priceText(p)]);
+  return [...forms].map((f) => f + ' ' + f.replace('.', ',')).join(' ');
+}
+
+/** Every field the phone has is searchable: code, designation, barcodes, price, unit, other CSV columns. */
 function buildHay() {
   const rows = S.products.rows;
   const hay = new Array(rows.length);
-  for (let i = 0; i < rows.length; i++) hay[i] = norm(rows[i][1] + SEP + rows[i][2] + SEP + rows[i][3]);
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    hay[i] = norm([r[1], r[2], r[3], priceForms(r[4]), r[5], r[6]].map((v) => v ?? '').join(SEP));
+  }
   S.hay = hay;
 }
+
+const fmtPrice = (p) => (p === null || p === undefined || p === '' ? '' : priceText(p).replace('.', ','));
 
 const MIN_SEARCH = 2;
 /** Characters that really narrow the search (wildcards and spaces do not count). */
@@ -234,6 +256,7 @@ async function loadProductsFromCache() {
 async function refreshProducts() {
   if (!S.token) return;
   try {
+    // A list cached in an older row format has a different version, so it is downloaded again.
     const headers = S.products.v !== null && S.products.rows.length ? { 'If-None-Match': `"p${S.products.v}"` } : {};
     const res = await api('/api/products', { headers, timeout: 120000 }); // large list on slow networks
     if (res.status === 304) return;
@@ -553,7 +576,7 @@ function renderSearch() {
   }
   const found = search(q);
   $('results').innerHTML = found.length
-    ? found.map((r) => `<button class="item" type="button" data-id="${r[0]}"><span class="main"><span class="t">${esc(r[2] || r[1])}</span><span class="s">${esc(r[1])}${r[3] ? ' · ' + esc(String(r[3]).replace(/\|/g, ', ')) : ''}</span></span>›</button>`).join('')
+    ? found.map((r) => `<button class="item" type="button" data-id="${r[0]}"><span class="main"><span class="t">${esc(r[2] || r[1])}</span><span class="s">${esc(r[1])}${r[3] ? ' · ' + esc(String(r[3]).replace(/\|/g, ', ')) : ''}${fmtPrice(r[4]) ? ' · ' + esc(fmtPrice(r[4])) + (r[5] ? ' / ' + esc(r[5]) : '') : ''}${r[6] ? ' · ' + esc(r[6]) : ''}</span></span>›</button>`).join('')
     : `<p class="muted center-text">Aucun article trouvé.</p>${/^\d{6,}$/.test(q.trim()) ? `<button class="item" type="button" data-unknown="${esc(q.trim())}"><span class="main"><span class="t">Compter ce code-barres inconnu</span><span class="s">${esc(q.trim())}</span></span>›</button>` : ''}`;
 }
 
@@ -566,7 +589,7 @@ function openSheet(product, barcode, fromScan) {
   if (product) {
     $('p-name').textContent = product[2] || product[1];
     $('p-name').className = 'p-name';
-    const price = product[4] !== null && product[4] !== undefined ? ` · ${String(product[4]).replace('.', ',')}` : '';
+    const price = fmtPrice(product[4]) ? ' · ' + fmtPrice(product[4]) : '';
     $('p-meta').textContent = `${product[1]}${product[3] ? ' · ' + String(product[3]).replace(/\|/g, ', ') : ''}${price}${product[5] ? ' / ' + product[5] : ''}`;
   } else {
     $('p-name').textContent = 'Code-barres inconnu';

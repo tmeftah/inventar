@@ -3,7 +3,7 @@
 // - background sync, so counts queued in IndexedDB are sent as soon as the network is back,
 //   even if the app was closed in the meantime (Chrome/Android).
 // The API is never cached here: counts are queued in IndexedDB by app.js.
-const CACHE = 'inventar-shell-v6';
+const CACHE = 'inventar-shell-v7';
 const SHELL = ['/', '/app.css', '/app.js', '/manifest.webmanifest', '/icon.svg', '/icon-192.png'];
 // Scanner fallback for phones without a native BarcodeDetector. Cached up front (best effort),
 // so scanning also works offline on those phones the very first time.
