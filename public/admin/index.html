@@ -14,7 +14,7 @@
   <!-- Icons (stroke, 24×24) -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
-      <linearGradient id="g-accent" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#06b6d4"/></linearGradient>
+      <linearGradient id="g-accent" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="currentColor"/><stop offset="1" stop-color="currentColor"/></linearGradient>
     </defs>
     <symbol id="i-counts" viewBox="0 0 24 24"><path d="M3 5v3M3 11v3M3 17v3M7 5h14M7 12h14M7 19h9"/></symbol>
     <symbol id="i-summary" viewBox="0 0 24 24"><path d="M4 20V11M10 20V4M16 20v-6M21 20H3"/></symbol>
@@ -46,10 +46,16 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
     <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/></symbol>
     <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></symbol>
     <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></symbol>
     <symbol id="i-filter-x" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8zM16 16l5 5M21 16l-5 5"/></symbol>
     <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4 6.5 6.5 0 0 0 20 14.5z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-open" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
     <symbol id="i-logo" viewBox="0 0 24 24"><path d="M5 6v12M8.5 6v12M11 6v12M14.5 6v12M17 6v12M19.5 6v12"/></symbol>
   </svg>
 
@@ -76,6 +82,7 @@
         <div class="logo"><svg><use href="#i-logo"/></svg></div>
         <span>Inventar</span>
       </div>
+      <button class="side-search" id="open-pal" title="Rechercher un article, une action… (Ctrl+K)"><svg><use href="#i-search"/></svg><span>Rechercher…</span><kbd>Ctrl K</kbd></button>
       <nav id="tabs">
         <button title="Comptages" data-tab="counts" class="active"><svg><use href="#i-counts"/></svg><span>Comptages</span></button>
         <button title="Synthèse" data-tab="summary"><svg><use href="#i-summary"/></svg><span>Synthèse</span></button>
@@ -85,6 +92,7 @@
       </nav>
       <div class="side-foot">
         <div class="live" id="stats" title="Dernière synchronisation d'un téléphone"><i></i><span>—</span></div>
+        <button class="nav-btn" id="theme-btn" title="Thème"><svg><use href="#i-auto"/></svg><span>Thème : auto</span></button>
         <button class="nav-btn" id="logout" title="Se déconnecter"><svg><use href="#i-logout"/></svg><span>Déconnexion</span></button>
       </div>
     </aside>
@@ -249,7 +257,17 @@
 
       <!-- Zones -->
       <section id="tab-areas" class="tab" hidden>
-        <div class="split">
+        <div class="toolbar zone-head">
+          <div class="seg" id="z-view">
+            <button data-view="board" class="active"><svg style="width:14px;height:14px;vertical-align:-2px;margin-right:4px"><use href="#i-grid"/></svg>Avancement</button>
+            <button data-view="manage">Gestion</button>
+          </div>
+          <span class="pill" id="z-info"></span>
+          <span class="spacer"></span>
+          <button class="icon-btn" id="z-refresh" title="Actualiser"><svg><use href="#i-refresh"/></svg></button>
+        </div>
+        <div class="zboard" id="zboard"></div>
+        <div class="split" id="z-manage" hidden>
           <div class="card add-areas">
             <h3><svg><use href="#i-plus"/></svg>Nouvelles zones</h3>
             <textarea id="a-names" rows="10" placeholder="Une zone par ligne&#10;Entrepôt A – Rayon 1&#10;Entrepôt A – Rayon 2"></textarea>
@@ -372,8 +390,31 @@
     </form>
   </dialog>
 
+  <!-- Command palette (Ctrl+K) -->
+  <dialog id="palette" class="palette">
+    <div class="pal-input"><svg><use href="#i-search"/></svg><input id="pal-q" placeholder="Rechercher un article, une zone, une action…" autocomplete="off" spellcheck="false"><kbd>Échap</kbd></div>
+    <div class="pal-list" id="pal-list"></div>
+    <div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> naviguer</span><span><kbd>Entrée</kbd> ouvrir</span><span><kbd>Ctrl K</kbd> ouvrir / fermer</span></div>
+  </dialog>
+
+  <!-- Article detail -->
+  <dialog id="drawer" class="drawer">
+    <div class="dr-head">
+      <div class="k-ico"><svg><use href="#i-products"/></svg></div>
+      <div class="grow"><h3 id="dr-title"></h3><div class="dr-sub" id="dr-sub"></div></div>
+      <button class="icon-btn" id="dr-close" title="Fermer (Échap)"><svg><use href="#i-x"/></svg></button>
+    </div>
+    <div class="dr-body" id="dr-body"></div>
+    <div class="dr-foot">
+      <button class="btn" id="dr-counts"><svg><use href="#i-counts"/></svg>Voir les saisies</button>
+      <button class="btn" id="dr-edit"><svg><use href="#i-pen"/></svg>Modifier l'article</button>
+      <button class="btn primary" id="dr-add"><svg><use href="#i-plus"/></svg>Saisie</button>
+    </div>
+  </dialog>
+
   <div id="colpop" class="popover" hidden>
     <div class="pop-head"><b>Colonnes</b><button type="button" class="link" id="cp-reset">Réinitialiser</button></div>
+    <p class="pop-hint">Cocher pour afficher. Glisser une ligne ici, ou un en-tête du tableau, pour changer l'ordre.</p>
     <div id="cp-list"></div>
   </div>
 

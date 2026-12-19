@@ -9,17 +9,29 @@ const money = (v) => (v === null || v === undefined || v === '' ? '' : Number(v)
 const price3 = (v) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 }));
 const icon = (name) => `<svg><use href="#i-${name}"/></svg>`;
 // A stable colour per counter name, for the little avatars.
-const HUES = [243, 262, 189, 160, 25, 330, 205, 280];
-function avatar(name) {
+const GREYS = ['#2f343b', '#4a515b', '#5f6670', '#3b4047', '#6b727c'];
+/** Initials disc in a neutral grey (picked from the name, so one person keeps one shade); avatar() adds the name. */
+function avDot(name) {
   const n = String(name || '?');
   let h = 0;
   for (const ch of n) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  const hue = HUES[h % HUES.length];
   const ini = n.trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
-  return `<span class="who"><span class="av" style="background:linear-gradient(135deg,hsl(${hue} 75% 62%),hsl(${(hue + 30) % 360} 70% 50%))">${esc(ini)}</span>${esc(n)}</span>`;
+  return `<span class="av" title="${esc(n)}" style="background:${GREYS[h % GREYS.length]}">${esc(ini)}</span>`;
+}
+function avatar(name) {
+  return `<span class="who">${avDot(name)}${esc(String(name || '?'))}</span>`;
+}
+/** "à l'instant", "il y a 5 min", "il y a 2 h", else the date. */
+function rel(v) {
+  if (!v) return '';
+  const m = Math.round((Date.now() - new Date(v).getTime()) / 60000);
+  if (m < 1) return 'à l\'instant';
+  if (m < 60) return `il y a ${m} min`;
+  if (m < 24 * 60) return `il y a ${Math.round(m / 60)} h`;
+  return dtShort(v);
 }
 const dt = (v) => (v ? new Date(v).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '');
-const dtShort = (v) => (v ? new Date(v).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
+function dtShort(v) { return v ? new Date(v).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''; }
 const parseNum = (v) => {
   let s = String(v ?? '').trim().replace(/\s/g, '');
   if (s === '') return NaN;
@@ -103,17 +115,66 @@ function ask(text, okLabel = 'Confirmer', title = 'Confirmer', { typed = '', dan
   });
 }
 
+/** Selection tick box (Tabulator's own one replaces the selection in "click" mode instead of adding to it). */
+let lastTick = null;
+function tickBox(cell) {
+  const row = cell.getRow();
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.setAttribute('aria-label', 'Sélectionner la ligne');
+  box.checked = row.isSelected();
+  box.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const table = row.getTable();
+    // Rows in the order shown (sorted, grouped), without group headers or totals.
+    const rows = table.getRows('display').filter((r) => typeof r.getIndex === 'function' && r.getData().id != null);
+    const from = lastTick === null ? -1 : rows.findIndex((r) => r.getIndex() === lastTick);
+    const to = rows.findIndex((r) => r.getIndex() === row.getIndex());
+    if (e.shiftKey && from >= 0 && to >= 0) table.selectRow(rows.slice(Math.min(from, to), Math.max(from, to) + 1));
+    else row.toggleSelect();
+    lastTick = row.getIndex();
+    box.checked = row.isSelected();
+  });
+  return box;
+}
+
 // ------------------------------------------------------- column chooser
-// Hidden/visible columns are remembered per table (and per summary view) in this browser.
+// Hidden/visible columns and their order are remembered per table (and per summary view) in this browser.
+// Columns move by dragging their header, or in the « Colonnes » menu.
 const DEFAULT_HIDDEN = { counts: ['received_at', 'device'], products: ['updated_at'] };
+// Default order where it differs from the definitions: in Comptages, what was counted comes first.
+const DEFAULT_ORDER = {
+  counts: ['id', 'code', 'designation', 'qty', 'area', 'counter', 'counted_at', '_barcode', 'price', '_value', 'note', 'received_at', 'device'],
+};
+const BASE_ORDER = {}; // key -> fields in the default order, used by « Réinitialiser »
+function colOrder(key) {
+  try { return JSON.parse(localStorage.getItem('inventar.order.' + key) || 'null'); } catch { return null; }
+}
+/** Put the columns with a field in the wanted order; columns without one (tick box, buttons) keep their place.
+ *  Fields missing from the wanted list (new columns) stay after the column they follow by default. */
+function orderColumns(columns, wanted) {
+  const slots = columns.filter((c) => c.field);
+  const byField = new Map(slots.map((c) => [c.field, c]));
+  const order = (wanted || []).filter((f) => byField.has(f));
+  slots.forEach((c, i) => {
+    if (order.includes(c.field)) return;
+    const prev = i ? order.indexOf(slots[i - 1].field) : -1;
+    order.splice(prev + 1, 0, c.field);
+  });
+  let k = 0;
+  return columns.map((c) => (c.field ? byField.get(order[k++]) : c));
+}
 const colKey = (name) => (name === 'summary' ? 'summary.' + $('s-by').value : name);
 function colPrefs(key) {
   try { return JSON.parse(localStorage.getItem('inventar.cols.' + key) || '{}'); } catch { return {}; }
 }
-/** Column definitions with the saved visibility applied. */
+/** Column definitions with the saved order and visibility applied. */
 function withVisibility(key, columns) {
   const prefs = colPrefs(key);
   const hidden = new Set(DEFAULT_HIDDEN[key] || []);
+  columns = orderColumns(columns, DEFAULT_ORDER[key]);
+  BASE_ORDER[key] = columns.filter((c) => c.field).map((c) => c.field);
+  columns = orderColumns(columns, colOrder(key));
   return columns.map((c) => {
     if (!c.field) return c;
     const vis = c.field in prefs ? prefs[c.field] : !hidden.has(c.field);
@@ -129,8 +190,25 @@ function markColsButton(name) {
   if (!t || !btn) return;
   const key = colKey(name);
   const hidden = new Set(DEFAULT_HIDDEN[key] || []);
-  btn.classList.toggle('on', choosable(t).some((c) => c.isVisible() === hidden.has(c.getField())));
+  const moved = !!colOrder(key);
+  btn.classList.toggle('on', moved || choosable(t).some((c) => c.isVisible() === hidden.has(c.getField())));
 }
+/** Remember the column order after a move (header drag or the menu). */
+function saveOrder(name) {
+  const t = tables[name];
+  if (!t) return;
+  const key = colKey(name);
+  const order = t.getColumns().map((c) => c.getField()).filter(Boolean);
+  if (order.join() === (BASE_ORDER[key] || []).join()) localStorage.removeItem('inventar.order.' + key);
+  else localStorage.setItem('inventar.order.' + key, JSON.stringify(order));
+  markColsButton(name);
+  if (popBtn && popBtn.dataset.cols === name) renderColList?.();
+}
+/** Save the order when the user drags a column header. */
+function watchMoves(name, t) {
+  t.on('columnMoved', () => saveOrder(name));
+}
+let renderColList = null;
 let popBtn = null;
 function closeColumns() {
   $('colpop').hidden = true;
@@ -144,10 +222,42 @@ function openColumns(btn) {
   popBtn = btn;
   const render = () => {
     $('cp-list').innerHTML = choosable(t)
-      .map((c) => `<label><input type="checkbox" data-field="${esc(c.getField())}" ${c.isVisible() ? 'checked' : ''}>${esc(c.getDefinition().title)}</label>`)
+      .map((c) => `<label draggable="true" data-col="${esc(c.getField())}"><input type="checkbox" data-field="${esc(c.getField())}" ${c.isVisible() ? 'checked' : ''}><span class="grow">${esc(c.getDefinition().title)}</span><span class="grip" title="Glisser pour déplacer">${icon('grip')}</span></label>`)
       .join('');
   };
+  renderColList = render;
   render();
+  // Drag a line of the menu to move the column.
+  let dragField = null;
+  const list = $('cp-list');
+  list.ondragstart = (e) => {
+    const l = e.target.closest('[data-col]');
+    if (!l) return;
+    dragField = l.dataset.col;
+    l.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', dragField);
+  };
+  list.ondragover = (e) => {
+    const l = e.target.closest('[data-col]');
+    if (!dragField || !l) return;
+    e.preventDefault();
+    const after = e.clientY > l.getBoundingClientRect().top + l.offsetHeight / 2;
+    list.querySelectorAll('.drop-before, .drop-after').forEach((x) => x.classList.remove('drop-before', 'drop-after'));
+    if (l.dataset.col !== dragField) l.classList.add(after ? 'drop-after' : 'drop-before');
+  };
+  list.ondrop = (e) => {
+    const l = e.target.closest('[data-col]');
+    e.preventDefault();
+    if (!dragField || !l || l.dataset.col === dragField) return;
+    const after = e.clientY > l.getBoundingClientRect().top + l.offsetHeight / 2;
+    t.moveColumn(dragField, l.dataset.col, after); // fires columnMoved -> saved, list re-rendered
+    saveOrder(name);
+  };
+  list.ondragend = () => {
+    dragField = null;
+    list.querySelectorAll('.dragging, .drop-before, .drop-after').forEach((x) => x.classList.remove('dragging', 'drop-before', 'drop-after'));
+  };
   const save = () => {
     const prefs = {};
     for (const c of choosable(t)) prefs[c.getField()] = c.isVisible();
@@ -165,8 +275,13 @@ function openColumns(btn) {
   };
   $('cp-reset').onclick = () => {
     localStorage.removeItem('inventar.cols.' + colKey(name));
+    localStorage.removeItem('inventar.order.' + colKey(name));
     const hidden = new Set(DEFAULT_HIDDEN[colKey(name)] || []);
     for (const c of choosable(t)) (hidden.has(c.getField()) ? c.hide() : c.show());
+    // Default order: move each column after the one before it.
+    const base = BASE_ORDER[colKey(name)] || [];
+    base.forEach((f, i) => { if (i && t.getColumn(f) && t.getColumn(base[i - 1])) t.moveColumn(f, base[i - 1], true); });
+    localStorage.removeItem('inventar.order.' + colKey(name));
     t.redraw(true);
     markColsButton(name);
     render();
@@ -227,7 +342,7 @@ function spinOnce(btn) {
 }
 
 // ------------------------------------------------------------------- state
-const S = { areas: [], products: [], counts: [], tab: 'counts', editing: false, loaded: {}, sumMode: 'counted', sumBy: '', prodStatus: 'all' };
+const S = { areas: [], products: [], counts: [], tab: 'counts', editing: false, loaded: {}, sumMode: 'counted', sumBy: '', prodStatus: 'all', zoneView: 'board', insp: null };
 const tables = {};
 const building = {};
 
@@ -272,7 +387,7 @@ function switchTab(tab) {
   if (tab === 'counts') { tables.counts && tables.counts.redraw(); loadCounts(true); }
   if (tab === 'summary') loadSummary();
   if (tab === 'products') loadProducts();
-  if (tab === 'areas') loadAreas();
+  if (tab === 'areas') { loadAreas(); if (S.zoneView === 'board') loadZoneBoard(); }
   loadStats();
 }
 
@@ -292,7 +407,8 @@ async function loadStats() {
     // "Live" when a phone sent something in the last 10 minutes.
     const recent = s.last_sync && Date.now() - new Date(s.last_sync).getTime() < 10 * 60 * 1000;
     $('stats').classList.toggle('idle', !recent);
-    $('stats').querySelector('span').textContent = s.last_sync ? 'Synchro ' + dt(s.last_sync) : 'Aucune synchro';
+    $('stats').querySelector('span').textContent = s.last_sync ? 'Synchro ' + rel(s.last_sync) : 'Aucune synchro';
+    $('stats').title = s.last_sync ? 'Dernière synchronisation d\'un téléphone : ' + dt(s.last_sync) : '';
   } catch {}
 }
 
@@ -366,6 +482,7 @@ async function buildCountsTable() {
     index: 'id',
     placeholder: 'Aucune saisie de comptage pour l\'instant',
     columnDefaults: { headerFilterPlaceholder: 'Filtrer…' },
+    movableColumns: true,
     selectableRows: true,
     selectableRowsRangeMode: 'click',
     editTriggerEvent: 'dblclick',
@@ -383,9 +500,15 @@ async function buildCountsTable() {
       el.classList.toggle('r-dup', d._dup > 1 && !d._exact && !!d.product_id);
     },
     columns: withVisibility('counts', [
+      // Tick boxes for selection, next to click / Maj+click on a row. A tick adds or removes one row (the others stay
+      // selected), Maj+tick selects every row from the last tick. The header box selects the filtered rows, or clears.
+      {
+        formatter: tickBox, titleFormatter: 'rowSelection', titleFormatterParams: { rowRange: 'active' },
+        width: 46, minWidth: 46, hozAlign: 'center', headerHozAlign: 'center', headerSort: false, resizable: false, frozen: true, cssClass: 'sel-col',
+      },
       {
         // The status (edited / deleted / merged) is shown next to the entry number.
-        title: '#', field: 'id', width: 78, sorter: 'number',
+        title: '#', field: 'id', width: 64, sorter: 'number',
         formatter: (c) => {
           const d = c.getData();
           const tag = d.merged_into ? ` <span class="badge del" title="Regroupé dans #${d.merged_into}">→${d.merged_into}</span>`
@@ -394,15 +517,15 @@ async function buildCountsTable() {
           return `<span class="idn">${d.id}</span>${tag}`;
         },
       },
-      { title: 'Date', field: 'counted_at', width: 112, formatter: (c) => dtShort(c.getValue()), tooltip: (e, c) => dt(c.getValue()) },
-      { title: 'Compteur', field: 'counter', width: 118, editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => avatar(c.getValue()) },
+      { title: 'Date', field: 'counted_at', width: 108, formatter: (c) => dtShort(c.getValue()), tooltip: (e, c) => dt(c.getValue()) },
+      { title: 'Compteur', field: 'counter', width: 140, editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => avatar(c.getValue()) },
       {
-        title: 'Zone', field: 'area', width: 132, headerFilter: 'input', cssClass: 'editable',
+        title: 'Zone', field: 'area', width: 104, headerFilter: 'input', cssClass: 'editable',
         editor: 'list', editorParams: () => ({ values: areaNames(), autocomplete: true, listOnEmpty: true }),
       },
       {
         // Unknown barcode: type a code here (double-click) or use « Créer » to add the product.
-        title: 'Code', field: 'code', width: 150, editor: 'input', headerFilter: 'input', cssClass: 'editable',
+        title: 'Code', field: 'code', width: 124, sorter: 'alphanum', editor: 'input', headerFilter: 'input', cssClass: 'editable',
         formatter: (c) => {
           if (c.getValue()) return `<span class="code">${esc(c.getValue())}</span>`;
           const d = c.getData();
@@ -414,11 +537,20 @@ async function buildCountsTable() {
           createProductFor(cell.getRow().getData(), '');
         },
       },
-      { title: 'Désignation', field: 'designation', minWidth: 170, headerFilter: 'input', formatter: (c) => esc(c.getValue() ?? (c.getData().product_id ? '' : 'Code-barres inconnu')) },
-      { title: 'Code-barres', field: '_barcode', width: 140, headerFilter: 'input', formatter: (c) => `<span class="code">${esc(c.getValue())}</span>` },
+      {
+        // Click the name to open the article's detail panel.
+        title: 'Désignation', field: 'designation', minWidth: 150, headerFilter: 'input',
+        formatter: (c) => (c.getData().product_id ? `<a class="insp" data-insp title="Détail de l'article">${esc(c.getValue() || c.getData().code)}</a>` : 'Code-barres inconnu'),
+        cellClick: (e, cell) => {
+          if (!e.target.closest('[data-insp]')) return;
+          cell.getRow().deselect();
+          openInspector(cell.getRow().getData().product_id);
+        },
+      },
+      { title: 'Code-barres', field: '_barcode', width: 124, headerFilter: 'input', formatter: (c) => `<span class="code">${esc(c.getValue())}</span>` },
       {
         // Quantity, unit and the duplicate count in one cell.
-        title: 'Qté', field: 'qty', width: 150, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable',
+        title: 'Qté', field: 'qty', width: 140, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable',
         formatter: (c) => {
           const d = c.getData();
           const v = c.getValue();
@@ -439,13 +571,17 @@ async function buildCountsTable() {
         bottomCalc: (vals, rows) => rows.filter((r) => !r.deleted_at).reduce((s, r) => s + (r._value || 0), 0), bottomCalcFormatter: (c) => `<b>${money(c.getValue())}</b>`,
         ...NUM_FILTER,
       },
-      { title: 'Note', field: 'note', minWidth: 110, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
+      { title: 'Note', field: 'note', minWidth: 90, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
       { title: 'Reçu le', field: 'received_at', width: 112, formatter: (c) => dtShort(c.getValue()), tooltip: (e, c) => dt(c.getValue()) },
       { title: 'Appareil', field: 'device', width: 120, headerFilter: 'input' },
     ]),
   });
   t.on('dataFiltered', (filters, rows) => updateCountsInfo(rows.length));
+  watchMoves('counts', t);
   t.on('rowSelectionChanged', updateSelection);
+  const syncTick = (row) => { const box = row.getElement().querySelector('.sel-col input'); if (box) box.checked = row.isSelected(); };
+  t.on('rowSelected', syncTick);
+  t.on('rowDeselected', syncTick);
   t.on('cellEditing', () => (S.editing = true));
   t.on('cellEditCancelled', () => (S.editing = false));
   t.on('cellEdited', async (cell) => {
@@ -684,7 +820,7 @@ async function restoreSelected() {
   } catch (e) { fail(e); }
 }
 
-async function openAdd() {
+async function openAdd(code = '') {
   $('e-area').innerHTML = S.areas.filter((a) => a.active).map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
   if (!S.products.length) { try { S.products = await api('/api/admin/products'); } catch {} }
   $('dl-products').innerHTML = S.products.length <= 3000
@@ -692,6 +828,7 @@ async function openAdd() {
     : '';
   $('f-add').reset();
   $('e-counter').value = 'admin';
+  if (code) { $('e-product').value = code; setTimeout(() => $('e-qty').focus(), 30); }
   $('d-add').returnValue = '';
   $('d-add').showModal();
   $('d-add').onclose = async () => {
@@ -718,6 +855,7 @@ async function openAdd() {
 
 // Auto-refresh, but never while the admin is selecting, editing or in a dialog.
 setInterval(() => {
+  if (S.tab === 'areas' && S.zoneView === 'board' && !document.hidden) { loadZoneBoard(); return; }
   if (S.tab !== 'counts' || !$('c-auto').checked || S.editing || document.hidden) return;
   if (selected().length || document.querySelector('dialog[open]')) return;
   loadCounts(true);
@@ -812,11 +950,24 @@ async function loadSummary() {
       placeholder: mode === 'uncounted' ? 'Tout a été compté' : 'Rien n\'a encore été compté',
       columnDefaults: { headerFilterPlaceholder: 'Filtrer…' },
       columns: withVisibility('summary.' + by, SUMMARY_COLS[by]()),
+      movableColumns: true,
       columnCalcs: 'both',
       groupBy: by === 'product_area' ? 'area' : false,
       groupHeader: (v, count, data) => `${esc(v || '(sans zone)')} <span class="muted">(${count} ${pl(count, 'article', 'articles')})</span><span class="gsum">Σ ${num(data.reduce((s, r) => s + r.qty, 0))}</span>`,
     });
     tables.summary = t;
+    watchMoves('summary', t);
+    // A row opens the article's detail panel, or the entries of that zone / counter.
+    t.on('rowClick', (e, row) => {
+      const d = row.getData();
+      if (by === 'product' || by === 'product_area') {
+        if (d.product_id) openInspector(d.product_id);
+        else if (d.code && d.code !== '(inconnu)') openInspector(d.code);
+      } else if (by === 'area') {
+        const a = S.areas.find((x) => x.name === d.area);
+        if (a && d.entries) showCountsFor({ area: a.id });
+      } else if (by === 'counter') showCountsFor({ counter: d.counter });
+    });
     t.on('dataFiltered', (f, shown) => updateSummaryInfo(shown.length));
     t.on('tableBuilt', () => {
       for (const f of keep) t.setHeaderFilterValue(f.field, f.value);
@@ -874,10 +1025,12 @@ async function buildProductsTable() {
     index: 'id',
     placeholder: 'Aucun article : importez un fichier CSV',
     columnDefaults: { headerFilterPlaceholder: 'Filtrer…' },
+    movableColumns: true,
     editTriggerEvent: 'dblclick',
     rowFormatter: (row) => row.getElement().classList.toggle('r-deleted', !row.getData().active),
     columns: withVisibility('products', [
-      { title: 'Code', field: 'code', width: 140, editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => `<span class="code">${esc(c.getValue())}</span>` },
+      { title: '', width: 44, headerSort: false, hozAlign: 'center', formatter: () => `<span class="open-btn" title="Détail de l'article">${icon('open')}</span>`, cellClick: (e, cell) => openInspector(cell.getRow().getData().id) },
+      { title: 'Code', field: 'code', width: 140, sorter: 'alphanum', editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => `<span class="code">${esc(c.getValue())}</span>` },
       { title: 'Désignation', field: 'designation', minWidth: 220, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
       { title: 'Code(s)-barres', field: 'barcode', width: 180, editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => `<span class="code">${esc((c.getValue() || '').replace(/\|/g, ' · '))}</span>` },
       { title: 'Prix', field: 'price', width: 100, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => price3(c.getValue()), ...NUM_FILTER },
@@ -910,6 +1063,7 @@ async function buildProductsTable() {
   });
   t.on('cellEdited', (cell) => patchProduct(cell, { [cell.getField()]: cell.getValue() }));
   t.on('dataFiltered', (f, rows) => updateProductsInfo(rows.length));
+  watchMoves('products', t);
   return t;
 }
 
@@ -1055,7 +1209,7 @@ async function openAddProduct() {
 async function loadAreas() {
   try {
     S.areas = await api('/api/admin/areas');
-    if (S.tab === 'areas') {
+    if (S.tab === 'areas' && S.zoneView === 'manage') {
       await ensureTable('areas', buildAreasTable);
       tables.areas.replaceData(S.areas);
     }
@@ -1107,6 +1261,303 @@ async function patchArea(cell, body) {
   }
 }
 
+// ------------------------------------------------------------------- theme
+const THEME_LABEL = { auto: 'auto', light: 'clair', dark: 'sombre' };
+const THEME_ICON = { auto: 'auto', light: 'sun', dark: 'moon' };
+function applyTheme() {
+  const t = localStorage.getItem('inventar.theme') || 'auto';
+  if (t === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = t;
+  const b = $('theme-btn');
+  if (b) b.innerHTML = `${icon(THEME_ICON[t])}<span>Thème : ${THEME_LABEL[t]}</span>`;
+}
+function cycleTheme() {
+  const order = ['auto', 'light', 'dark'];
+  const next = order[(order.indexOf(localStorage.getItem('inventar.theme') || 'auto') + 1) % order.length];
+  localStorage.setItem('inventar.theme', next);
+  applyTheme();
+  toast(`Thème ${THEME_LABEL[next]}`);
+}
+
+// ------------------------------------------------------------- navigation
+/** Open Comptages filtered on a zone, a counter or a text. */
+function showCountsFor({ area, counter, text } = {}) {
+  switchTab('counts');
+  resetCountsFilters();
+  if (text) $('c-search').value = text;
+  const set = (sel, v) => {
+    if (v === undefined) return;
+    if (![...sel.options].some((o) => o.value === String(v))) sel.insertAdjacentHTML('beforeend', `<option value="${esc(v)}">${esc(v)}</option>`);
+    sel.value = String(v);
+  };
+  set($('c-area'), area);
+  set($('c-counter'), counter);
+  applyCountsFilter();
+}
+function countsChip(id) {
+  switchTab('counts');
+  $(id).checked = true;
+  applyCountsFilter();
+}
+function summaryView(by, mode) {
+  $('s-by').value = by;
+  document.querySelectorAll('#s-seg button').forEach((x) => x.classList.toggle('active', x.dataset.by === by));
+  if (mode) {
+    S.sumMode = mode;
+    document.querySelectorAll('#s-mode button').forEach((x) => x.classList.toggle('active', x.dataset.mode === mode));
+  }
+  switchTab('summary');
+}
+async function ensureProducts() {
+  if (!S.products.length) S.products = await api('/api/admin/products');
+  return S.products;
+}
+
+// -------------------------------------------------------------- zone board
+async function loadZoneBoard() {
+  try {
+    const rows = await api('/api/admin/summary?by=area&mode=all');
+    const now = Date.now();
+    const max = Math.max(1, ...rows.map((r) => r.entries));
+    const isLive = (r) => r.last_at && now - new Date(r.last_at).getTime() < 10 * 60 * 1000;
+    const started = rows.filter((r) => r.entries > 0).length;
+    const live = rows.filter(isLive).length;
+    $('z-info').innerHTML = `<b>${started}</b> / ${rows.length} ${pl(rows.length, 'zone commencée', 'zones commencées')}` + (live ? ` · <b>${live}</b> en cours` : '');
+    $('zboard').innerHTML = rows.length
+      ? rows
+          .map((r, i) => {
+            const a = S.areas.find((x) => x.name === r.area);
+            const st = !r.entries ? ['', 'Non commencée'] : isLive(r) ? ['live', 'En cours'] : ['idle', 'En pause'];
+            const counters = String(r.counters || '').split(',').filter(Boolean);
+            return `<button class="zcard${r.entries ? '' : ' empty-z'}" data-area="${a ? a.id : ''}" data-n="${r.entries}" style="animation-delay:${Math.min(i, 16) * 30}ms">` +
+              `<div class="zc-top"><b title="${esc(r.area)}">${esc(r.area)}</b><span class="zst ${st[0]}"><i></i>${st[1]}</span></div>` +
+              `<div class="zc-nums"><div><b>${num(r.entries)}</b><small>${pl(r.entries, 'saisie', 'saisies')}</small></div>` +
+              `<div><b>${num(r.products)}</b><small>${pl(r.products, 'article', 'articles')}</small></div>` +
+              `<div><b>${money(r.value)}</b><small>valeur</small></div></div>` +
+              `<div class="zc-bar"><i style="width:${(r.entries / max) * 100}%"></i></div>` +
+              `<div class="zc-foot"><span class="avs">${counters.slice(0, 5).map(avDot).join('')}${counters.length > 5 ? `<span class="av" style="background:var(--faint)">+${counters.length - 5}</span>` : ''}</span>` +
+              `<span>${r.last_at ? rel(r.last_at) : 'aucune saisie'}</span></div></button>`;
+          })
+          .join('')
+      : '<div class="pal-empty">Aucune zone : créez-les dans « Gestion ».</div>';
+  } catch (e) { fail(e); }
+}
+
+function setZoneView(view) {
+  S.zoneView = view;
+  document.querySelectorAll('#z-view button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+  $('zboard').hidden = view !== 'board';
+  $('z-manage').hidden = view !== 'manage';
+  $('z-info').hidden = view !== 'board';
+  if (view === 'board') loadZoneBoard();
+  else loadAreas().then(() => tables.areas && tables.areas.redraw(true));
+}
+
+// ----------------------------------------------------------- article panel
+async function openInspector(ref) {
+  try { await ensureProducts(); } catch (e) { return fail(e); }
+  const p = typeof ref === 'number' ? S.products.find((x) => x.id === ref) : S.products.find((x) => x.code === ref);
+  if (!p) return toast('Article introuvable', 'bad');
+  S.insp = p;
+  const rows = S.counts.filter((r) => r.product_id === p.id && !r.deleted_at).sort((a, b) => (a.counted_at < b.counted_at ? 1 : -1));
+  const counted = rows.filter((r) => r.qty > 0).reduce((s, r) => s + r.qty, 0);
+  const sold = -rows.filter((r) => r.qty < 0).reduce((s, r) => s + r.qty, 0);
+  const net = counted - sold;
+  const has = (v) => v !== null && v !== undefined;
+  const diff = has(p.stock) ? net - p.stock : null;
+  const unit = p.unit ? ` ${esc(p.unit)}` : '';
+
+  $('dr-title').textContent = p.designation || p.code;
+  $('dr-sub').innerHTML = [`<span class="code">${esc(p.code)}</span>`, p.barcode ? `<span class="code">${esc(p.barcode.replace(/\|/g, ' · '))}</span>` : '',
+    has(p.price) ? `<span>${price3(p.price)}${p.unit ? ' / ' + esc(p.unit) : ''}</span>` : '', p.active ? '' : '<span class="badge del">inactif</span>'].filter(Boolean).join('');
+
+  const pct = has(p.stock) && p.stock > 0 ? (net / p.stock) * 100 : null;
+  const gauge = pct === null ? '' : `<div class="gauge"><div class="bar"><i class="${pct > 100 ? 'over' : ''}" style="width:0%" data-w="${Math.max(0, Math.min(100, pct))}"></i></div>` +
+    `<small><span>${Math.round(pct)} % de l'attendu</span><span>Attendu ${num(p.stock)}${unit}</span></small></div>`;
+
+  const byZone = new Map();
+  for (const r of rows) {
+    const z = byZone.get(r.area || '(sans zone)') || { qty: 0, n: 0 };
+    z.qty += r.qty;
+    z.n++;
+    byZone.set(r.area || '(sans zone)', z);
+  }
+  const zmax = Math.max(1, ...[...byZone.values()].map((z) => Math.abs(z.qty)));
+  const counters = new Set(rows.map((r) => r.counter));
+
+  $('dr-body').innerHTML =
+    `<div class="dr-stats">` +
+      `<div class="dr-stat hero"><div><b>${num(net)}${unit}</b><small>Compté (net)</small></div>${gauge}</div>` +
+      `<div class="dr-stat sale"><b>${sold ? '−' + num(sold) : '0'}</b><small>Ventes pendant l'inventaire</small></div>` +
+      `<div class="dr-stat ${diff < 0 ? 'neg' : diff > 0 ? 'pos' : ''}"><b>${diff === null ? '—' : (diff > 0 ? '+' : '') + num(diff)}</b><small>Écart / attendu</small></div>` +
+      `<div class="dr-stat"><b>${has(p.price) ? money(net * p.price) : '—'}</b><small>Valeur</small></div>` +
+      `<div class="dr-stat"><b>${rows.length}</b><small>${pl(rows.length, 'saisie', 'saisies')}</small></div>` +
+      `<div class="dr-stat"><b>${byZone.size}</b><small>${pl(byZone.size, 'zone', 'zones')}</small></div>` +
+      `<div class="dr-stat"><b>${counters.size}</b><small>${pl(counters.size, 'compteur', 'compteurs')}</small></div>` +
+    `</div>` +
+    (byZone.size
+      ? `<div class="dr-sec"><h4>Par zone</h4>${[...byZone].sort((a, b) => b[1].qty - a[1].qty).map(([z, v]) =>
+          `<div class="zbar"><span title="${esc(z)}">${esc(z)}</span><div class="track"><i class="${v.qty < 0 ? 'neg' : ''}" style="width:${(Math.abs(v.qty) / zmax) * 100}%"></i></div><b>${num(v.qty)}</b></div>`).join('')}</div>`
+      : '') +
+    `<div class="dr-sec"><h4>Historique</h4>` +
+    (rows.length
+      ? `<div class="tl">${rows.slice(0, 40).map((r) =>
+          `<div class="tl-item">${avDot(r.counter)}<div><b>${esc(r.counter)}</b> · ${esc(r.area || '(sans zone)')}${r.edited ? ' <i class="ed" title="Modifié"></i>' : ''}` +
+          `<small>${dt(r.counted_at)} · ${rel(r.counted_at)}${r.note ? ' · ' + esc(r.note) : ''}</small></div>` +
+          `<span class="q${r.qty < 0 ? ' neg' : ''}">${r.qty < 0 ? '−' + num(-r.qty) : num(r.qty)}</span></div>`).join('')}</div>` +
+        (rows.length > 40 ? `<p class="muted small">… et ${rows.length - 40} autres saisies</p>` : '')
+      : '<p class="muted">Pas encore compté.</p>') +
+    `</div>`;
+  const d = $('drawer');
+  if (!d.open) d.showModal();
+  requestAnimationFrame(() => document.querySelectorAll('#dr-body [data-w]').forEach((i) => (i.style.width = i.dataset.w + '%')));
+}
+
+// --------------------------------------------------------- command palette
+const PAL = { items: [], idx: 0 };
+const cmd = (g, ic, t, run, sub = '') => ({ g, ic, t, run, sub });
+function commands() {
+  return [
+    cmd('Aller à', 'counts', 'Comptages', () => switchTab('counts')),
+    cmd('Aller à', 'summary', 'Synthèse', () => switchTab('summary')),
+    cmd('Aller à', 'products', 'Articles', () => switchTab('products')),
+    cmd('Aller à', 'grid', 'Zones · avancement', () => { switchTab('areas'); setZoneView('board'); }),
+    cmd('Aller à', 'settings', 'Paramètres', () => switchTab('settings')),
+    cmd('Actions', 'plus', 'Nouvelle saisie', () => { switchTab('counts'); openAdd(); }),
+    cmd('Actions', 'products', 'Nouvel article', () => { switchTab('products'); openAddProduct(); }),
+    cmd('Actions', 'upload', 'Importer un fichier CSV d\'articles', () => { switchTab('products'); $('p-file').click(); }),
+    cmd('Actions', 'sheet', 'Exporter l\'inventaire vers Excel', () => { location.href = '/api/admin/export.xlsx'; }),
+    cmd('Actions', 'refresh', 'Actualiser les données', () => { loadCounts(); loadStats(); toast('Actualisé', 'good'); }),
+    cmd('Filtres', 'help', 'Comptages : codes-barres inconnus', () => countsChip('c-unknown')),
+    cmd('Filtres', 'copy', 'Comptages : doublons', () => countsChip('c-dups')),
+    cmd('Filtres', 'value', 'Comptages : ventes', () => countsChip('c-sales')),
+    cmd('Filtres', 'pen', 'Comptages : saisies modifiées', () => countsChip('c-edited')),
+    cmd('Filtres', 'eye', 'Synthèse : articles non comptés', () => summaryView('product', 'uncounted')),
+    cmd('Filtres', 'areas', 'Synthèse : zones non commencées', () => summaryView('area', 'uncounted')),
+    cmd('Filtres', 'filter-x', 'Effacer les filtres des comptages', () => { switchTab('counts'); resetCountsFilters(); }),
+    cmd('Affichage', 'moon', 'Changer de thème (auto / clair / sombre)', cycleTheme),
+  ];
+}
+/** Mark the typed words in a text (accents and case ignored). */
+function hl(text, words) {
+  const src = String(text ?? '');
+  if (!words.length) return esc(src);
+  let flat = '';
+  const map = [];
+  for (let i = 0; i < src.length; i++) { const n = norm(src[i]); for (let k = 0; k < n.length; k++) { flat += n[k]; map.push(i); } }
+  const on = new Array(src.length).fill(false);
+  for (const w of words) for (let at = flat.indexOf(w); at !== -1; at = flat.indexOf(w, at + w.length)) for (let k = at; k < at + w.length; k++) on[map[k]] = true;
+  let out = '';
+  for (let i = 0; i < src.length; i++) out += (on[i] && !on[i - 1] ? '<mark>' : '') + esc(src[i]) + (on[i] && !on[i + 1] ? '</mark>' : '');
+  return out;
+}
+function renderPalette() {
+  const q = norm($('pal-q').value).trim();
+  const words = q.split(/\s+/).filter(Boolean);
+  const match = (h) => words.every((w) => h.includes(w));
+  let items = commands().filter((c) => !words.length || match(norm(c.g + ' ' + c.t)));
+  if (q.replace(/\s/g, '').length >= 2) {
+    // Best first: exact or leading code, then words that start a word of the name; a barcode-only hit last.
+    const wordRe = words.map((w) => new RegExp('(?:^|[^a-z0-9])' + escRe(w)));
+    const score = (p) => {
+      const c = norm(p.code);
+      const d = norm(p.designation);
+      let n = 0;
+      words.forEach((w, i) => { n += c === w ? 6 : c.startsWith(w) ? 3 : 0; n += wordRe[i].test(d) ? 2 : d.includes(w) ? 1 : 0; });
+      return n;
+    };
+    const prods = [];
+    for (const p of S.products) {
+      if (!match(norm([p.code, p.designation, p.barcode].join(' ')))) continue;
+      prods.push([score(p), p]);
+      if (prods.length >= 500) break;
+    }
+    prods.sort((a, b) => b[0] - a[0]);
+    prods.forEach((x, i) => (prods[i] = x[1]));
+    items = items.concat(prods.slice(0, 8).map((p) => cmd('Articles', 'products', p.designation || p.code, () => openInspector(p.id),
+      [p.code, p.barcode && p.barcode.replace(/\|/g, ' · '), p.entries ? `${p.entries} ${pl(p.entries, 'saisie', 'saisies')}` : 'non compté'].filter(Boolean).join(' · '))));
+    items = items.concat(S.areas.filter((a) => match(norm(a.name + ' ' + (a.code || '')))).slice(0, 5)
+      .map((a) => cmd('Zones', 'areas', a.name, () => showCountsFor({ area: a.id }), 'Voir les saisies de la zone')));
+    const counters = [...new Set(S.counts.map((r) => r.counter))].filter((c) => match(norm(c))).slice(0, 5);
+    items = items.concat(counters.map((c) => cmd('Compteurs', 'users', c, () => showCountsFor({ counter: c }), 'Voir ses saisies')));
+  }
+  PAL.items = items;
+  PAL.idx = Math.min(PAL.idx, Math.max(0, items.length - 1));
+  let g = '';
+  $('pal-list').innerHTML = items.length
+    ? items.map((it, i) => (it.g !== g ? `<div class="pal-group">${esc((g = it.g))}</div>` : '') +
+        `<button class="pal-item${i === PAL.idx ? ' on' : ''}" data-i="${i}"><span class="pi-ico">${icon(it.ic)}</span>` +
+        `<span class="pi-main"><b>${hl(it.t, words)}</b>${it.sub ? `<small>${hl(it.sub, words)}</small>` : ''}</span><span class="pi-go">↵</span></button>`).join('')
+    : `<div class="pal-empty">Aucun résultat pour « ${esc($('pal-q').value)} »</div>`;
+  const on = $('pal-list').querySelector('.pal-item.on');
+  if (on) on.scrollIntoView({ block: 'nearest' });
+}
+function openPalette() {
+  const d = $('palette');
+  if (d.open) return d.close();
+  closeColumns();
+  $('pal-q').value = '';
+  PAL.idx = 0;
+  renderPalette();
+  d.showModal();
+  $('pal-q').focus();
+  ensureProducts().then(() => d.open && renderPalette()).catch(() => {});
+}
+function runPalette(i) {
+  const it = PAL.items[i];
+  if (!it) return;
+  $('palette').close();
+  it.run();
+}
+
+function bindNew() {
+  applyTheme();
+  $('theme-btn').addEventListener('click', cycleTheme);
+  $('open-pal').addEventListener('click', openPalette);
+  $('pal-q').addEventListener('input', () => { PAL.idx = 0; renderPalette(); });
+  $('pal-q').addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = PAL.items.length;
+      if (n) PAL.idx = (PAL.idx + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
+      renderPalette();
+    } else if (e.key === 'Enter') { e.preventDefault(); runPalette(PAL.idx); }
+  });
+  $('pal-list').addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) runPalette(Number(b.dataset.i)); });
+  $('pal-list').addEventListener('mousemove', (e) => {
+    const b = e.target.closest('[data-i]');
+    if (b && Number(b.dataset.i) !== PAL.idx) {
+      PAL.idx = Number(b.dataset.i);
+      $('pal-list').querySelectorAll('.pal-item').forEach((x) => x.classList.toggle('on', x === b));
+    }
+  });
+  $('palette').addEventListener('click', (e) => { if (e.target === $('palette')) $('palette').close(); });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
+  });
+
+  $('drawer').addEventListener('click', (e) => { if (e.target === $('drawer')) $('drawer').close(); });
+  $('dr-close').addEventListener('click', () => $('drawer').close());
+  $('dr-counts').addEventListener('click', () => { const p = S.insp; $('drawer').close(); showCountsFor({ text: p.code }); });
+  $('dr-edit').addEventListener('click', () => {
+    const p = S.insp;
+    $('drawer').close();
+    $('p-search').value = p.code;
+    $('p-inactive').checked = !p.active;
+    switchTab('products');
+  });
+  $('dr-add').addEventListener('click', () => { const p = S.insp; $('drawer').close(); switchTab('counts'); openAdd(p.code); });
+
+  $('z-view').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) setZoneView(b.dataset.view); });
+  $('z-refresh').addEventListener('click', (e) => { spinOnce(e.currentTarget); S.zoneView === 'board' ? loadZoneBoard() : loadAreas(); });
+  $('zboard').addEventListener('click', (e) => {
+    const c = e.target.closest('.zcard');
+    if (!c) return;
+    if (!Number(c.dataset.n)) return toast('Aucune saisie dans cette zone pour l\'instant');
+    showCountsFor({ area: Number(c.dataset.area) });
+  });
+}
+
 // ------------------------------------------------------------------ events
 function bind() {
   $('f-login').addEventListener('submit', async (e) => {
@@ -1142,7 +1593,7 @@ function bind() {
     $('c-unknown').checked = !$('c-unknown').checked;
     applyCountsFilter();
   });
-  $('c-add').addEventListener('click', openAdd);
+  $('c-add').addEventListener('click', () => openAdd());
   $('c-csv').addEventListener('click', () => tables.counts.download('csv', `comptages-vue-${new Date().toISOString().slice(0, 10)}.csv`, { delimiter: ';', bom: true }));
   $('c-merge').addEventListener('click', openMerge);
   $('c-delete').addEventListener('click', deleteSelected);
@@ -1255,4 +1706,5 @@ function bind() {
 }
 
 bind();
+bindNew();
 api('/api/admin/me').then(start).catch(() => showLogin());

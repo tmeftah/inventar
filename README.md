@@ -95,21 +95,33 @@ All data is in `./data` (`inventar.db` plus `backups/`). The app also writes an 
 4. **Counters** open the URL in Chrome, enter the code, their name and their area, then scan or search. They can:
    - count the same product as many times as needed;
    - count unknown barcodes (the admin can assign them to a product later);
-   - delete their own entries from the “last entries” list;
+   - type the quantity on the built-in number pad, including sums like `12+7` or `4×12` (× is worked out before + and −); clear it with the × in the display, the *Effacer* key or a long press on ⌫;
+   - undo an entry right after saving it (*Annuler* in the message);
+   - delete their own entries from “Mes saisies”: swipe left or tap, then confirm; *Annuler* puts a deleted entry back;
+   - open the menu (their name, top left) to see their totals, change area or name, switch light/dark theme, sync now or end the session;
    - record a **sale** while the shop stays open: switch the quantity sheet to *Vente (−)* and type the number sold. It is saved as a negative quantity with the note “Vente”. The switch stays on for that phone until it is switched back.
      Only record sales of products that were **already counted**: a product sold before it was counted is already missing from the shelf. The admin flags such sales with ⚠.
 
    Bluetooth/USB barcode scanners that type like a keyboard also work in the search field (barcode + Enter).
 5. **Admin → Counts:**
-   - Click rows to select them (Shift+click selects a range) and double-click a cell to edit counter, area, product code, quantity or note.
-   - Rows are highlighted when the same product was counted more than once in one area (yellow), when the same counter entered the same quantity twice, which is likely a double scan (orange), and for unknown barcodes (red).
+   - Select entries with the tick boxes in the first column (each tick adds a row; Shift+tick selects every row from the last tick; the header box selects all filtered rows or clears the selection), or click rows (Shift+click selects a range). Double-click a cell to edit counter, area, product code, quantity or note.
+   - A coloured bar at the left of a row marks the same product counted more than once in one area (yellow), the same counter entering the same quantity twice, which is likely a double scan (orange), and unknown barcodes (red).
    - *Combine selected* merges entries of one product into a single entry. *Delete* removes entries. Originals are kept and can be restored with *Show deleted*.
-   - Sales (negative quantities) are shown in purple; the *Ventes* chip lists only them. Totals are net (counted − sold). The admin can also type a negative quantity.
+   - Sales (negative quantities) carry a blue *vente* tag; the *Ventes* chip lists only them. Totals are net (counted − sold). The admin can also type a negative quantity.
    - Unknown barcode: click *Créer* in its Code cell, or type a product code into the cell (or into *New entry*). If no product has that code, the admin is asked whether to create it. A new product is linked to every unknown entry with a matching barcode.
 6. **Admin → Summary:** totals per product (with expected stock and the difference), per product and area, per area, or per counter. For products and areas, choose *Counted*, *Not counted* or *All*. *Compté (net)* is counted minus sold; *Ventes* shows what was sold during the count. *Export Excel* writes all these views plus the raw entries into one workbook.
-7. **Tables:** every column has a filter. Number columns take `5`, `>0`, `<=10`, `<>0` or a range `2..8`. The columns button shows or hides columns; the choice is kept in the browser. *Clear filters* resets everything.
-8. **Next inventory:** Settings → *Start a new inventory* deletes all counts (after an automatic backup). Products and areas stay.
+7. **Find anything:** *Ctrl K* (⌘K on a Mac), or the search box in the sidebar, opens a search over products and commands (open a tab, filter counts, show sales, export…). Picking a product opens its **panel**: net count against expected stock, sales, value, totals per area and every entry with who counted it and when. The panel can show its entries in Counts, edit the product or add an entry. The panel also opens from a product's name in Counts, from a row in Summary or from the arrow at the start of a row in Products.
+8. **Admin → Areas → Avancement:** one card per area with entries, products, value, who is counting and when the last entry came in. *En cours* means an entry in the last 10 minutes. Click a card to see its entries. *Gestion* is the area list as before. The sidebar sets the theme (auto, light, dark).
+9. **Tables:** every column has a filter. Number columns take `5`, `>0`, `<=10`, `<>0` or a range `2..8`. The columns button shows or hides columns. To change the order, drag a column header, or drag a line in the columns menu. Choice and order are kept in this browser, per table (and per Summary view); *Réinitialiser* in the menu brings back the defaults. In Counts the default order puts what was counted first: code, name, quantity, then area, counter and date. *Clear filters* resets the filters.
+10. **Next inventory:** Settings → *Start a new inventory* deletes all counts (after an automatic backup). Products and areas stay.
    Settings → *Delete all products* (or the bin in Products) empties the product list, after a backup. Counts are kept as unknown barcodes and are linked again when matching products are imported.
+
+## Look and readability
+
+Built for shops and warehouses with poor light:
+- **Font:** Atkinson Hyperlegible, designed by the Braille Institute so that look-alike characters stay distinct (0/O, 1/l/I). Codes and quantities use its monospaced version, with a slashed zero. The files are served from `public/app/fonts/` and kept offline by the phone app. No external font service is used.
+- **Colour only for states:** grey surfaces and one main colour (steel blue) for actions. Green means OK, amber means attention (pending sync, duplicates, sale mode on the phone) and red means a problem (unknown barcode, error, delete).
+- Larger text, stronger borders and high contrast in both the light and the dark theme.
 
 ## Sample data and barcode labels
 
@@ -153,6 +165,7 @@ server/            Fastify app
   routes/counter.js  phone API (login, areas, products, sync)
   routes/admin.js    admin API
 public/app/        phone PWA (index.html, app.js, app.css, sw.js)
+  fonts/           Atkinson Hyperlegible Next + Mono (SIL OFL, see OFL.txt), also used by the admin
 public/admin/      admin UI (Tabulator grids)
 scripts/backup.js  CLI backup
 ```
