@@ -16,7 +16,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 const fmtQty = (n) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 1000) / 1000).replace('.', ','));
-const fmtTime = (iso) => { const d = new Date(iso); return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+const fmtTime = (iso) => { const d = new Date(iso); return d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); };
 const parseQty = (s) => { const v = String(s).trim().replace(',', '.'); return v === '' ? NaN : Number(v); };
 
 let toastTimer;
@@ -152,7 +152,7 @@ function requestBackgroundSync() {
 }
 
 function handleAuthLost() {
-  toast('Please enter the access code again', 'bad');
+  toast('Veuillez saisir à nouveau le code d\'accès', 'bad');
   show('s-pin');
 }
 
@@ -289,7 +289,7 @@ async function refreshAreas() {
       if (!still) {
         S.area = null;
         LS.del('area');
-        toast('Your area was removed: choose another one', 'bad');
+        toast('Votre zone a été supprimée : choisissez-en une autre', 'bad');
         if (!$('s-home').hidden || !$('s-scan').hidden) { stopScanner(); show('s-area'); }
       } else if (still.name !== S.area.name) {
         S.area = { id: still.id, name: still.name };
@@ -450,16 +450,16 @@ function renderSync() {
   const el = $('sync');
   const pending = S.recent.filter((c) => c.st === 'p').length;
   const bad = S.recent.filter((c) => c.st === 'x').length;
-  if (bad) { el.textContent = `⚠ ${bad} rejected`; el.className = 'sync bad'; }
-  else if (pending && !S.online) { el.textContent = `⚠ offline · ${pending}`; el.className = 'sync bad'; }
-  else if (pending || S.syncing) { el.textContent = `⟳ ${pending} to send`; el.className = 'sync pending'; }
-  else { el.textContent = '✓ synced'; el.className = 'sync ok'; }
+  if (bad) { el.textContent = `⚠ ${bad} refusée${bad > 1 ? 's' : ''}`; el.className = 'sync bad'; }
+  else if (pending && !S.online) { el.textContent = `⚠ hors ligne · ${pending}`; el.className = 'sync bad'; }
+  else if (pending || S.syncing) { el.textContent = `⟳ ${pending} à envoyer`; el.className = 'sync pending'; }
+  else { el.textContent = '✓ synchronisé'; el.className = 'sync ok'; }
 }
 
 function renderRecent() {
   const list = S.recent.slice(0, 40);
   $('recent').innerHTML = list
-    .map((c, i) => `<button class="item" type="button" data-i="${i}"><span class="dot ${c.st === 's' ? '' : c.st}"></span><span class="main"><span class="t">${esc(c.designation || 'Unknown barcode')}</span><span class="s">${esc(c.code || c.barcode)} · ${esc(c.areaName)} · ${fmtTime(c.countedAt)}</span></span><span class="q">${fmtQty(c.qty)}</span></button>`)
+    .map((c, i) => `<button class="item" type="button" data-i="${i}"><span class="dot ${c.st === 's' ? '' : c.st}"></span><span class="main"><span class="t">${esc(c.designation || 'Code-barres inconnu')}</span><span class="s">${esc(c.code || c.barcode)} · ${esc(c.areaName)} · ${fmtTime(c.countedAt)}</span></span><span class="q">${fmtQty(c.qty)}</span></button>`)
     .join('');
   $('recent-empty').hidden = list.length > 0;
   $('recent-count').textContent = S.recent.length ? `(${S.recent.length})` : '';
@@ -467,7 +467,7 @@ function renderRecent() {
 }
 
 function updateInfo() {
-  $('info').textContent = `${S.products.rows.length.toLocaleString()} products`;
+  $('info').textContent = `${S.products.rows.length.toLocaleString('fr-FR')} articles`;
 }
 
 function renderHome() {
@@ -484,13 +484,13 @@ function renderSearch() {
   $('recent-wrap').hidden = has;
   if (!has) return;
   if (searchLength(q) < MIN_SEARCH) {
-    $('results').innerHTML = '<p class="muted center-text">Type at least 2 characters.<br>Use * as wildcard, e.g. <b>r*du*</b></p>';
+    $('results').innerHTML = '<p class="muted center-text">Tapez au moins 2 caractères.<br>Utilisez * comme joker, par ex. <b>r*du*</b></p>';
     return;
   }
   const found = search(q);
   $('results').innerHTML = found.length
     ? found.map((r) => `<button class="item" type="button" data-id="${r[0]}"><span class="main"><span class="t">${esc(r[2] || r[1])}</span><span class="s">${esc(r[1])}${r[3] ? ' · ' + esc(String(r[3]).replace(/\|/g, ', ')) : ''}</span></span>›</button>`).join('')
-    : `<p class="muted center-text">No product found.</p>${/^\d{6,}$/.test(q.trim()) ? `<button class="item" type="button" data-unknown="${esc(q.trim())}"><span class="main"><span class="t">Count unknown barcode</span><span class="s">${esc(q.trim())}</span></span>›</button>` : ''}`;
+    : `<p class="muted center-text">Aucun article trouvé.</p>${/^\d{6,}$/.test(q.trim()) ? `<button class="item" type="button" data-unknown="${esc(q.trim())}"><span class="main"><span class="t">Compter ce code-barres inconnu</span><span class="s">${esc(q.trim())}</span></span>›</button>` : ''}`;
 }
 
 // --------------------------------------------------------------- qty sheet
@@ -505,11 +505,11 @@ function openSheet(product, barcode, fromScan) {
     const price = product[4] !== null && product[4] !== undefined ? ` · ${String(product[4]).replace('.', ',')}` : '';
     $('p-meta').textContent = `${product[1]}${product[3] ? ' · ' + String(product[3]).replace(/\|/g, ', ') : ''}${price}${product[5] ? ' / ' + product[5] : ''}`;
   } else {
-    $('p-name').textContent = 'Unknown barcode';
+    $('p-name').textContent = 'Code-barres inconnu';
     $('p-name').className = 'p-name p-unknown';
-    $('p-meta').textContent = barcode + ' — not in the product list. You can still count it.';
+    $('p-meta').textContent = barcode + ' — absent de la liste des articles. Vous pouvez quand même le compter.';
   }
-  $('p-here').textContent = here ? `Already counted here on this phone: ${fmtQty(here)}` : '';
+  $('p-here').textContent = here ? `Déjà compté ici sur ce téléphone : ${fmtQty(here)}` : '';
   $('qty').value = '';
   $('sheet').hidden = false;
   setTimeout(() => $('qty').focus(), 30);
@@ -527,8 +527,8 @@ async function submitSheet(e) {
   e.preventDefault();
   if (!sheetCtx) return;
   const qty = parseQty($('qty').value);
-  if (!Number.isFinite(qty) || qty < 0) { toast('Enter a quantity', 'bad'); $('qty').focus(); return; }
-  if (qty >= 100000 && !(await confirmBox(`Quantity ${fmtQty(qty)} is very large. Is it correct?`, 'Yes, save'))) { $('qty').focus(); return; }
+  if (!Number.isFinite(qty) || qty < 0) { toast('Saisissez une quantité', 'bad'); $('qty').focus(); return; }
+  if (qty >= 100000 && !(await confirmBox(`La quantité ${fmtQty(qty)} est très élevée. Est-elle correcte ?`, 'Oui, enregistrer'))) { $('qty').focus(); return; }
   const ctx = sheetCtx;
   if (!ctx) return;
   await saveCount(ctx.product, ctx.barcode, qty);
@@ -552,7 +552,7 @@ function loadScript(src) {
     const s = document.createElement('script');
     s.src = src;
     s.onload = resolve;
-    s.onerror = () => reject(new Error('Could not load ' + src));
+    s.onerror = () => reject(new Error('Chargement impossible : ' + src));
     document.head.appendChild(s);
   });
 }
@@ -570,7 +570,7 @@ async function getDetector() {
     } catch {}
   }
   // Fallback (phones without Google Play Services, Firefox…): ZXing compiled to WebAssembly, served locally.
-  $('scan-msg').textContent = 'Loading scanner…';
+  $('scan-msg').textContent = 'Chargement du scanner…';
   await loadScript('/vendor/barcode/ponyfill.js');
   const api = window.BarcodeDetectionAPI;
   api.prepareZXingModule({
@@ -583,23 +583,23 @@ async function getDetector() {
 
 async function openScanner() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    toast(location.protocol === 'https:' ? 'Camera not available on this device' : 'Camera needs HTTPS', 'bad');
+    toast(location.protocol === 'https:' ? 'Caméra non disponible sur cet appareil' : 'La caméra nécessite HTTPS', 'bad');
     return;
   }
   try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); } catch {} // unlock sound on this tap
   show('s-scan');
-  $('scan-msg').textContent = 'Starting camera…';
+  $('scan-msg').textContent = 'Démarrage de la caméra…';
   try {
     await getDetector();
     await startCamera();
-    $('scan-msg').textContent = 'Point the camera at a barcode';
+    $('scan-msg').textContent = 'Visez un code-barres avec la caméra';
     scan.running = true;
     scan.paused = false;
     tick();
   } catch (e) {
     stopScanner();
     show('s-home');
-    toast(e && e.name === 'NotAllowedError' ? 'Camera permission denied' : 'Camera error: ' + (e && e.message), 'bad');
+    toast(e && e.name === 'NotAllowedError' ? 'Accès à la caméra refusé' : 'Erreur caméra : ' + (e && e.message), 'bad');
   }
 }
 
@@ -639,19 +639,54 @@ function resumeScanner() {
   tick();
 }
 
-// The fallback decoder only gets the centre band of the frame, downscaled: much faster on slow CPUs.
-function frameForFallback(video) {
+/**
+ * The on-screen aiming rectangle (.frame), in video pixels. The video is shown with object-fit: cover,
+ * so it is scaled and centred-cropped: undo that to know which part of the camera image is in the box.
+ */
+function frameRectInVideo(video) {
   const vw = video.videoWidth;
   const vh = video.videoHeight;
-  if (!vw) return null;
-  const cw = Math.min(vw, 960);
-  const ch = Math.round(vh * 0.4 * (cw / vw));
+  if (!vw || !vh) return null;
+  const vr = video.getBoundingClientRect();
+  const fr = document.querySelector('#s-scan .frame').getBoundingClientRect();
+  const scale = Math.max(vr.width / vw, vr.height / vh);
+  const offX = (vr.width - vw * scale) / 2;
+  const offY = (vr.height - vh * scale) / 2;
+  const x0 = Math.max(0, (fr.left - vr.left - offX) / scale);
+  const y0 = Math.max(0, (fr.top - vr.top - offY) / scale);
+  const x1 = Math.min(vw, (fr.right - vr.left - offX) / scale);
+  const y1 = Math.min(vh, (fr.bottom - vr.top - offY) / scale);
+  if (x1 - x0 < 10 || y1 - y0 < 10) return null;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/**
+ * Only the part of the image inside the aiming rectangle is given to the decoder, so a barcode above or
+ * below it (e.g. two labels stacked on a shelf) is never read. The fallback also gets it downscaled:
+ * much faster on slow CPUs.
+ */
+function frameCrop(video) {
+  const r = frameRectInVideo(video);
+  if (!r) return null;
+  const cw = Math.round(scan.native ? r.w : Math.min(r.w, 960));
+  const ch = Math.round(r.h * (cw / r.w));
   if (!scan.canvas) scan.canvas = document.createElement('canvas');
   const c = scan.canvas;
   if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
-  const ctx = c.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(video, 0, vh * 0.3, vw, vh * 0.4, 0, 0, cw, ch);
-  return ctx.getImageData(0, 0, cw, ch);
+  const ctx = c.getContext('2d', { willReadFrequently: !scan.native });
+  ctx.drawImage(video, r.x, r.y, r.w, r.h, 0, 0, cw, ch);
+  return scan.native ? c : ctx.getImageData(0, 0, cw, ch);
+}
+
+/** If several codes are inside the rectangle, take the one closest to the red line (its centre). */
+function pickCode(codes, source) {
+  if (codes.length < 2) return codes[0];
+  const cy = source.height / 2;
+  const dist = (b) => {
+    const bb = b.boundingBox;
+    return bb ? Math.abs(bb.y + bb.height / 2 - cy) : Infinity;
+  };
+  return codes.reduce((best, b) => (dist(b) < dist(best) ? b : best));
 }
 
 let ticking = false;
@@ -661,9 +696,9 @@ async function tick() {
   try {
     const video = $('video');
     if (video.readyState >= 2) {
-      const source = scan.native ? video : frameForFallback(video);
+      const source = frameCrop(video);
       const codes = source ? await scan.detector.detect(source) : [];
-      if (codes.length && scan.running && !scan.paused) onScanned(codes[0].rawValue);
+      if (codes.length && scan.running && !scan.paused) onScanned(pickCode(codes, source).rawValue);
     }
   } catch {}
   ticking = false;
@@ -703,14 +738,14 @@ function bind() {
     try {
       const res = await api('/api/login', { json: { pin: $('pin').value } });
       const data = await res.json();
-      if (!res.ok) { $('pin-err').textContent = data.error || 'Error'; $('pin').select(); return; }
+      if (!res.ok) { $('pin-err').textContent = data.error || 'Erreur'; $('pin').select(); return; }
       setToken(data.token);
       $('pin').value = '';
       await Promise.all([refreshAreas(), refreshProducts()]);
       scheduleSync();
       nextScreen();
     } catch {
-      $('pin-err').textContent = 'No connection to the server';
+      $('pin-err').textContent = 'Pas de connexion au serveur';
     }
   });
 
@@ -741,8 +776,10 @@ function bind() {
   $('btn-scan').addEventListener('click', openScanner);
   $('btn-end').addEventListener('click', async () => {
     const pending = S.recent.filter((c) => c.st === 'p').length;
-    const msg = pending ? `${pending} entries are not sent yet. They stay on this phone and are sent automatically. End session?` : 'End your counting session?';
-    if (!(await confirmBox(msg, 'End session'))) return;
+    const msg = pending
+      ? `${pending} saisie${pending > 1 ? 's' : ''} pas encore envoyée${pending > 1 ? 's' : ''}. Elles restent sur ce téléphone et seront envoyées automatiquement. Terminer la session ?`
+      : 'Terminer votre session de comptage ?';
+    if (!(await confirmBox(msg, 'Terminer'))) return;
     scheduleSync();
     S.name = '';
     S.area = null;
@@ -777,9 +814,9 @@ function bind() {
     const c = S.recent[Number(b.dataset.i)];
     if (!c) return;
     const label = `${fmtQty(c.qty)} × ${c.designation || c.barcode} (${c.areaName}, ${fmtTime(c.countedAt)})`;
-    if (await confirmBox(`Delete this entry?\n${label}`, 'Delete')) {
+    if (await confirmBox(`Supprimer cette saisie ?\n${label}`, 'Supprimer')) {
       await deleteCount(c);
-      toast('Entry deleted');
+      toast('Saisie supprimée');
     }
   });
 
@@ -854,7 +891,7 @@ async function boot() {
     await idb.put('kv', S.device, 'device');
     if (S.token) await idb.put('kv', S.token, 'token');
   } catch (e) {
-    toast('Local storage unavailable: ' + e.message, 'bad');
+    toast('Stockage local indisponible : ' + e.message, 'bad');
   }
   // Ask the browser not to clear the stored counts when the phone runs low on space.
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

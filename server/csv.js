@@ -162,13 +162,13 @@ export function readCsvBuffer(buf) {
 /** Warnings worth showing before import (Excel mangling barcodes is the classic one). */
 export function inspectRows(rows, mapping) {
   const warnings = [];
-  if (mapping.code === -1) warnings.push('No column is mapped to "code" (required).');
+  if (mapping.code === -1) warnings.push('Aucune colonne n\'est associée au champ « code » (obligatoire).');
   if (mapping.barcode !== -1) {
     const sci = rows.filter((r) => /^\d+(?:[.,]\d+)?E\+\d+$/i.test((r[mapping.barcode] || '').trim())).length;
     if (sci) {
       warnings.push(
-        `${sci} barcode(s) look like scientific notation (e.g. 4.00638E+12): Excel converted them to numbers. ` +
-          'Format the barcode column as Text in Excel and export again.'
+        `${sci} code(s)-barres en notation scientifique (par ex. 4.00638E+12) : Excel les a convertis en nombres. ` +
+          'Mettez la colonne des codes-barres au format Texte dans Excel et exportez à nouveau.'
       );
     }
   }
@@ -182,8 +182,8 @@ export function inspectRows(rows, mapping) {
       else if (seen.has(c)) dup++;
       else seen.add(c);
     }
-    if (empty) warnings.push(`${empty} row(s) have an empty code and will be skipped.`);
-    if (dup) warnings.push(`${dup} row(s) repeat a code already in the file; the last one wins.`);
+    if (empty) warnings.push(`${empty} ligne(s) sans code seront ignorée(s).`);
+    if (dup) warnings.push(`${dup} ligne(s) répètent un code déjà présent dans le fichier ; la dernière l\'emporte.`);
   }
   return warnings;
 }

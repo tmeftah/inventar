@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="fr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -17,30 +17,30 @@
     <img src="/icon.svg" alt="" width="72" height="72">
     <h1>Inventar</h1>
     <form id="f-pin" class="stack" autocomplete="off">
-      <label for="pin">Access code</label>
+      <label for="pin">Code d'accès</label>
       <input id="pin" type="password" inputmode="numeric" autocomplete="off" required maxlength="32">
-      <button class="btn primary" type="submit">Enter</button>
+      <button class="btn primary" type="submit">Entrer</button>
       <p class="error" id="pin-err"></p>
     </form>
   </section>
 
   <!-- 2. Name -->
   <section id="s-name" class="screen center" hidden>
-    <h1>Who is counting?</h1>
+    <h1>Qui compte ?</h1>
     <form id="f-name" class="stack" autocomplete="off">
-      <label for="name">Your name</label>
+      <label for="name">Votre nom</label>
       <input id="name" type="text" required maxlength="80" autocapitalize="words" list="names">
       <datalist id="names"></datalist>
-      <button class="btn primary" type="submit">Continue</button>
+      <button class="btn primary" type="submit">Continuer</button>
     </form>
   </section>
 
   <!-- 3. Area -->
   <section id="s-area" class="screen" hidden>
-    <header class="bar"><button class="link" id="area-back" type="button">‹ Back</button><h2>Where are you counting?</h2></header>
-    <input id="area-filter" type="search" placeholder="Filter areas…" autocomplete="off" hidden>
+    <header class="bar"><button class="link" id="area-back" type="button">‹ Retour</button><h2>Où comptez-vous ?</h2></header>
+    <input id="area-filter" type="search" placeholder="Filtrer les zones…" autocomplete="off" hidden>
     <div id="area-list" class="list"></div>
-    <p class="muted center-text" id="area-empty" hidden>No areas yet. Ask the admin to create them.</p>
+    <p class="muted center-text" id="area-empty" hidden>Aucune zone pour l'instant. Demandez à l'administrateur de les créer.</p>
   </section>
 
   <!-- 4. Home -->
@@ -52,20 +52,20 @@
     </header>
     <button class="btn scan" id="btn-scan" type="button">
       <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M3 5v4h2V5h4V3H5a2 2 0 0 0-2 2m2 10H3v4a2 2 0 0 0 2 2h4v-2H5zm14 4h-4v2h4a2 2 0 0 0 2-2v-4h-2zm0-16h-4v2h4v4h2V5a2 2 0 0 0-2-2M7 7h2v10H7zm4 0h1v10h-1zm3 0h3v10h-3z"/></svg>
-      Scan barcode
+      Scanner un code-barres
     </button>
     <div class="search">
-      <input id="q" type="search" placeholder="Code, name or barcode (* = wildcard)" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
+      <input id="q" type="search" placeholder="Code, désignation ou code-barres (* = joker)" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
     </div>
     <div id="results" class="list" hidden></div>
     <div id="recent-wrap">
-      <h3 class="section">My last entries <span id="recent-count" class="muted"></span></h3>
+      <h3 class="section">Mes dernières saisies <span id="recent-count" class="muted"></span></h3>
       <div id="recent" class="list"></div>
-      <p class="muted center-text" id="recent-empty">Nothing counted yet.</p>
+      <p class="muted center-text" id="recent-empty">Rien n'a encore été compté.</p>
     </div>
     <footer class="foot">
       <span class="muted" id="info"></span>
-      <button class="link" id="btn-end" type="button">End session</button>
+      <button class="link" id="btn-end" type="button">Terminer la session</button>
     </footer>
   </section>
 
@@ -74,13 +74,13 @@
     <video id="video" playsinline muted></video>
     <div class="frame"><div class="laser"></div></div>
     <div class="scan-top">
-      <button class="round" id="scan-close" type="button" aria-label="Close">✕</button>
+      <button class="round" id="scan-close" type="button" aria-label="Fermer">✕</button>
       <span class="scan-area" id="scan-area"></span>
-      <button class="round" id="scan-torch" type="button" aria-label="Flashlight" hidden>💡</button>
+      <button class="round" id="scan-torch" type="button" aria-label="Lampe torche" hidden>💡</button>
     </div>
     <div class="scan-bottom">
-      <p id="scan-msg">Point the camera at a barcode</p>
-      <button class="btn ghost" id="scan-search" type="button">Type / search instead</button>
+      <p id="scan-msg">Visez un code-barres avec la caméra</p>
+      <button class="btn ghost" id="scan-search" type="button">Saisir / rechercher</button>
     </div>
   </section>
 
@@ -93,13 +93,13 @@
         <div class="p-here" id="p-here"></div>
       </div>
       <div class="qty-row">
-        <button type="button" class="btn step" data-step="-1" aria-label="Minus">−</button>
-        <input id="qty" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="Qty" aria-label="Quantity">
+        <button type="button" class="btn step" data-step="-1" aria-label="Moins">−</button>
+        <input id="qty" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="Qté" aria-label="Quantité">
         <button type="button" class="btn step" data-step="1" aria-label="Plus">+</button>
       </div>
       <div class="row">
-        <button type="button" class="btn" id="q-cancel">Cancel</button>
-        <button type="submit" class="btn primary" id="q-save">Save</button>
+        <button type="button" class="btn" id="q-cancel">Annuler</button>
+        <button type="submit" class="btn primary" id="q-save">Enregistrer</button>
       </div>
     </form>
   </div>
@@ -109,7 +109,7 @@
     <div class="sheet-card">
       <p id="confirm-text"></p>
       <div class="row">
-        <button type="button" class="btn" id="confirm-no">Cancel</button>
+        <button type="button" class="btn" id="confirm-no">Annuler</button>
         <button type="button" class="btn danger" id="confirm-yes">OK</button>
       </div>
     </div>

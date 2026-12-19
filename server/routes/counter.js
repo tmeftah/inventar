@@ -103,11 +103,11 @@ const syncTx = db.transaction((device, items, deletes) => {
 export default async function counterRoutes(app) {
   app.post('/api/login', async (req, reply) => {
     const key = `pin:${req.ip}`;
-    if (isBlocked(key)) return reply.code(429).send({ error: 'Too many attempts. Wait 10 minutes.' });
+    if (isBlocked(key)) return reply.code(429).send({ error: 'Trop de tentatives. Réessayez dans 10 minutes.' });
     const pin = str(req.body?.pin, 64);
     if (!pin || !checkCounterPin(pin)) {
       recordFail(key);
-      return reply.code(401).send({ error: 'Wrong PIN' });
+      return reply.code(401).send({ error: 'Code incorrect' });
     }
     clearFails(key);
     return { token: issueCounterToken() };
@@ -132,7 +132,7 @@ export default async function counterRoutes(app) {
       const device = str(req.body?.device, 64);
       const items = Array.isArray(req.body?.items) ? req.body.items.slice(0, 1000) : [];
       const deletes = Array.isArray(req.body?.deletes) ? req.body.deletes.slice(0, 1000) : [];
-      if (!device) return reply.code(400).send({ error: 'device missing' });
+      if (!device) return reply.code(400).send({ error: 'Appareil non identifié' });
       return syncTx(device, items, deletes);
     });
   });

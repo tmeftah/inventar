@@ -1,7 +1,7 @@
 {
   "name": "Inventar",
   "short_name": "Inventar",
-  "description": "Stock-taking: scan and count products",
+  "description": "Inventaire : scanner et compter les articles",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

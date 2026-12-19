@@ -54,7 +54,11 @@ app.addHook('onSend', async (req, reply, payload) => {
 app.setErrorHandler((err, req, reply) => {
   const status = err.statusCode && err.statusCode < 600 ? err.statusCode : 500;
   if (status >= 500) req.log.error(err);
-  reply.code(status).send({ error: status >= 500 ? 'Server error' : err.message });
+  // Our own messages are already French; Fastify's built-in ones (codes FST_*) are replaced.
+  const fastifyMsg = { 413: 'Fichier ou requête trop volumineux', 415: 'Type de contenu non pris en charge' };
+  const message =
+    status >= 500 ? 'Erreur du serveur' : String(err.code || '').startsWith('FST_') ? fastifyMsg[status] || 'Requête invalide' : err.message;
+  reply.code(status).send({ error: message });
 });
 
 await app.register(counterRoutes);
@@ -117,8 +121,8 @@ if (!config.isProd && https && config.tlsCa && fs.existsSync(config.tlsCa)) {
 app.get('/admin', (req, reply) => reply.redirect('/admin/'));
 
 app.setNotFoundHandler((req, reply) => {
-  if (req.url.startsWith('/api/')) return reply.code(404).send({ error: 'Not found' });
-  return reply.code(404).type('text/plain').send('Not found');
+  if (req.url.startsWith('/api/')) return reply.code(404).send({ error: 'Introuvable' });
+  return reply.code(404).type('text/plain; charset=utf-8').send('Page introuvable');
 });
 
 // ---- start / stop -------------------------------------------------------------

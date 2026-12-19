@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="fr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Inventar · Admin</title>
+  <title>Inventar · Administration</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/vendor/tabulator/css/tabulator_simple.min.css">
   <link rel="stylesheet" href="/admin/admin.css">
@@ -11,202 +11,202 @@
   <script src="/admin/admin.js" defer></script>
 </head>
 <body>
-  <!-- Login -->
+  <!-- Connexion -->
   <section id="login" class="login" hidden>
     <form id="f-login" class="card">
-      <h1>Inventar admin</h1>
-      <label for="password">Password</label>
+      <h1>Inventar · Administration</h1>
+      <label for="password">Mot de passe</label>
       <input id="password" type="password" autocomplete="current-password" required>
-      <button class="btn primary" type="submit">Sign in</button>
+      <button class="btn primary" type="submit">Se connecter</button>
       <p class="error" id="login-err"></p>
     </form>
   </section>
 
-  <!-- App -->
+  <!-- Application -->
   <div id="app" hidden>
     <header class="top">
       <strong class="brand">Inventar</strong>
       <nav id="tabs">
-        <button data-tab="counts" class="active">Counts</button>
-        <button data-tab="summary">Summary</button>
-        <button data-tab="products">Products</button>
-        <button data-tab="areas">Areas</button>
-        <button data-tab="settings">Settings</button>
+        <button data-tab="counts" class="active">Comptages</button>
+        <button data-tab="summary">Synthèse</button>
+        <button data-tab="products">Articles</button>
+        <button data-tab="areas">Zones</button>
+        <button data-tab="settings">Paramètres</button>
       </nav>
       <span id="stats" class="stats"></span>
-      <button class="btn small" id="logout">Sign out</button>
+      <button class="btn small" id="logout">Se déconnecter</button>
     </header>
 
-    <!-- Counts -->
+    <!-- Comptages -->
     <section id="tab-counts" class="tab">
       <div class="toolbar">
-        <label>Group by
+        <label>Regrouper par
           <select id="c-group">
-            <option value="">None</option>
-            <option value="product">Product</option>
-            <option value="area">Area</option>
-            <option value="counter">Counter</option>
-            <option value="area_product">Area › Product</option>
-            <option value="product_area">Product › Area</option>
+            <option value="">Aucun</option>
+            <option value="product">Article</option>
+            <option value="area">Zone</option>
+            <option value="counter">Compteur</option>
+            <option value="area_product">Zone › Article</option>
+            <option value="product_area">Article › Zone</option>
           </select>
         </label>
-        <input id="c-search" type="search" placeholder="Search… (* = wildcard)">
-        <label class="check"><input type="checkbox" id="c-dups"> Only duplicates</label>
-        <label class="check"><input type="checkbox" id="c-unknown"> Only unknown</label>
-        <label class="check"><input type="checkbox" id="c-deleted"> Show deleted</label>
+        <input id="c-search" type="search" placeholder="Rechercher… (* = joker)">
+        <label class="check"><input type="checkbox" id="c-dups"> Doublons uniquement</label>
+        <label class="check"><input type="checkbox" id="c-unknown"> Inconnus uniquement</label>
+        <label class="check"><input type="checkbox" id="c-deleted"> Afficher les supprimés</label>
         <span class="spacer"></span>
-        <label class="check"><input type="checkbox" id="c-auto" checked> Auto-refresh</label>
-        <button class="btn small" id="c-refresh">↻ Refresh</button>
-        <button class="btn small" id="c-add">+ Add entry</button>
-        <button class="btn small" id="c-csv">CSV of view</button>
+        <label class="check"><input type="checkbox" id="c-auto" checked> Actualisation auto</label>
+        <button class="btn small" id="c-refresh">↻ Actualiser</button>
+        <button class="btn small" id="c-add">+ Ajouter une saisie</button>
+        <button class="btn small" id="c-csv">CSV de la vue</button>
       </div>
       <div class="toolbar selbar">
-        <span id="c-sel" class="muted">No rows selected (click rows, Shift+click for a range)</span>
-        <button class="btn small primary" id="c-merge" disabled>Combine selected</button>
-        <button class="btn small danger" id="c-delete" disabled>Delete selected</button>
-        <button class="btn small" id="c-restore" disabled hidden>Restore selected</button>
+        <span id="c-sel" class="muted"></span>
+        <button class="btn small primary" id="c-merge" disabled>Regrouper la sélection</button>
+        <button class="btn small danger" id="c-delete" disabled>Supprimer la sélection</button>
+        <button class="btn small" id="c-restore" disabled hidden>Restaurer la sélection</button>
         <span class="spacer"></span>
-        <span class="legend"><i class="sw dup"></i>same product counted more than once in an area <i class="sw exact"></i>same counter + same quantity (likely double scan) <i class="sw unk"></i>unknown barcode</span>
+        <span class="legend"><i class="sw dup"></i>même article compté plusieurs fois dans une zone <i class="sw exact"></i>même compteur + même quantité (double scan probable) <i class="sw unk"></i>code-barres inconnu</span>
       </div>
       <div id="grid-counts" class="grid"></div>
     </section>
 
-    <!-- Summary -->
+    <!-- Synthèse -->
     <section id="tab-summary" class="tab" hidden>
       <div class="toolbar">
-        <label>Consolidate by
+        <label>Consolider par
           <select id="s-by">
-            <option value="product">Product (all areas)</option>
-            <option value="product_area">Product per area</option>
-            <option value="area">Area</option>
-            <option value="counter">Counter</option>
+            <option value="product">Article (toutes zones)</option>
+            <option value="product_area">Article par zone</option>
+            <option value="area">Zone</option>
+            <option value="counter">Compteur</option>
           </select>
         </label>
-        <label class="check" id="s-unc-wrap"><input type="checkbox" id="s-uncounted"> Include not counted</label>
-        <input id="s-search" type="search" placeholder="Search… (* = wildcard)">
+        <label class="check" id="s-unc-wrap"><input type="checkbox" id="s-uncounted"> Inclure les non comptés</label>
+        <input id="s-search" type="search" placeholder="Rechercher… (* = joker)">
         <span class="spacer"></span>
-        <button class="btn small" id="s-refresh">↻ Refresh</button>
-        <a class="btn small" id="s-csv" href="#">Export CSV</a>
-        <a class="btn small primary" href="/api/admin/export.xlsx">Export Excel (all sheets)</a>
+        <button class="btn small" id="s-refresh">↻ Actualiser</button>
+        <a class="btn small" id="s-csv" href="#">Exporter en CSV</a>
+        <a class="btn small primary" href="/api/admin/export.xlsx">Exporter en Excel (toutes les feuilles)</a>
       </div>
       <div id="grid-summary" class="grid"></div>
     </section>
 
-    <!-- Products -->
+    <!-- Articles -->
     <section id="tab-products" class="tab" hidden>
       <div class="toolbar">
-        <label class="btn small primary file">Import CSV…<input type="file" id="p-file" accept=".csv,.txt,text/csv"></label>
-        <button class="btn small" id="p-add">+ Add product</button>
-        <input id="p-search" type="search" placeholder="Search… (* = wildcard)">
-        <label class="check"><input type="checkbox" id="p-inactive"> Show inactive</label>
+        <label class="btn small primary file">Importer un CSV…<input type="file" id="p-file" accept=".csv,.txt,text/csv"></label>
+        <button class="btn small" id="p-add">+ Ajouter un article</button>
+        <input id="p-search" type="search" placeholder="Rechercher… (* = joker)">
+        <label class="check"><input type="checkbox" id="p-inactive"> Afficher les inactifs</label>
         <span class="spacer"></span>
         <span class="muted" id="p-info"></span>
       </div>
       <div id="import" class="panel" hidden>
-        <h3>Import <span id="i-file"></span></h3>
+        <h3>Importation <span id="i-file"></span></h3>
         <p class="muted" id="i-meta"></p>
         <div id="i-warn"></div>
         <div class="mapping" id="i-map"></div>
         <div class="sample-wrap"><table class="sample" id="i-sample"></table></div>
-        <label class="check"><input type="checkbox" id="i-deactivate"> Deactivate products that are not in this file (they are hidden on phones; counts are kept)</label>
-        <p class="muted">Products are matched by <b>code</b>: existing ones are updated, new ones added. Columns mapped to “—” keep their current values. Several barcodes per product: separate them with “|”. Unmapped columns are kept as extra info.</p>
+        <label class="check"><input type="checkbox" id="i-deactivate"> Désactiver les articles absents de ce fichier (ils sont masqués sur les téléphones ; les comptages sont conservés)</label>
+        <p class="muted">Les articles sont identifiés par leur <b>code</b> : les existants sont mis à jour, les nouveaux sont ajoutés. Les champs associés à « — » gardent leur valeur actuelle. Plusieurs codes-barres par article : séparez-les par « | ». Les colonnes non associées sont conservées comme informations complémentaires.</p>
         <div class="row">
-          <button class="btn primary" id="i-go">Import</button>
-          <button class="btn" id="i-cancel">Cancel</button>
+          <button class="btn primary" id="i-go">Importer</button>
+          <button class="btn" id="i-cancel">Annuler</button>
         </div>
       </div>
       <div id="grid-products" class="grid"></div>
     </section>
 
-    <!-- Areas -->
+    <!-- Zones -->
     <section id="tab-areas" class="tab" hidden>
       <div class="split">
         <div class="panel">
-          <h3>Add areas</h3>
-          <p class="muted">One area per line (e.g. “Warehouse A – Shelf 1”).</p>
+          <h3>Ajouter des zones</h3>
+          <p class="muted">Une zone par ligne (par ex. « Entrepôt A – Rayon 1 »).</p>
           <textarea id="a-names" rows="8"></textarea>
-          <button class="btn primary" id="a-add">Add</button>
+          <button class="btn primary" id="a-add">Ajouter</button>
         </div>
         <div class="grow">
           <div id="grid-areas" class="grid"></div>
-          <p class="muted">Areas that already have counts cannot be deleted: they are deactivated (hidden on phones) instead.</p>
+          <p class="muted">Une zone qui contient déjà des comptages ne peut pas être supprimée : elle est désactivée (masquée sur les téléphones).</p>
         </div>
       </div>
     </section>
 
-    <!-- Settings -->
+    <!-- Paramètres -->
     <section id="tab-settings" class="tab" hidden>
       <div class="cards">
         <div class="panel">
-          <h3>Phone app</h3>
-          <p>Counters open <a id="app-url" target="_blank" rel="noopener"></a> on their phone (Chrome), enter the access code, their name and the area. Chrome menu → “Add to Home screen” installs it like an app.</p>
+          <h3>Application mobile</h3>
+          <p>Les compteurs ouvrent <a id="app-url" target="_blank" rel="noopener"></a> sur leur téléphone (Chrome), saisissent le code d'accès, leur nom et la zone. Menu Chrome → « Ajouter à l'écran d'accueil » l'installe comme une application.</p>
         </div>
         <form class="panel" id="f-pin">
-          <h3>Counter access code</h3>
-          <p class="muted">Changing it signs out every phone; their unsent entries are kept and sent after they enter the new code.</p>
-          <input id="new-pin" type="text" minlength="4" maxlength="32" placeholder="New code (min. 4 characters)" required autocomplete="off">
-          <button class="btn primary" type="submit">Change code</button>
+          <h3>Code d'accès des compteurs</h3>
+          <p class="muted">Le changer déconnecte tous les téléphones ; leurs saisies non envoyées sont conservées et envoyées dès que le nouveau code est saisi.</p>
+          <input id="new-pin" type="text" minlength="4" maxlength="32" placeholder="Nouveau code (4 caractères min.)" required autocomplete="off">
+          <button class="btn primary" type="submit">Changer le code</button>
         </form>
         <div class="panel">
-          <h3>Backup</h3>
-          <p class="muted">Download a consistent copy of the whole database (SQLite file).</p>
-          <a class="btn" href="/api/admin/backup">Download backup</a>
+          <h3>Sauvegarde</h3>
+          <p class="muted">Télécharger une copie cohérente de toute la base de données (fichier SQLite).</p>
+          <a class="btn" href="/api/admin/backup">Télécharger une sauvegarde</a>
         </div>
         <form class="panel danger-zone" id="f-reset">
-          <h3>Start a new inventory</h3>
-          <p class="muted">Deletes <b>all counts</b>. Products and areas stay. A backup is written to the server first (data/backups).</p>
-          <input id="reset-confirm" type="text" placeholder="Type DELETE to confirm" autocomplete="off">
-          <button class="btn danger" type="submit">Delete all counts</button>
+          <h3>Commencer un nouvel inventaire</h3>
+          <p class="muted">Supprime <b>tous les comptages</b>. Les articles et les zones sont conservés. Une sauvegarde est d'abord écrite sur le serveur (data/backups).</p>
+          <input id="reset-confirm" type="text" placeholder="Tapez SUPPRIMER pour confirmer" autocomplete="off">
+          <button class="btn danger" type="submit">Supprimer tous les comptages</button>
         </form>
       </div>
     </section>
   </div>
 
-  <!-- Combine dialog -->
+  <!-- Regrouper -->
   <dialog id="d-merge">
     <form method="dialog" id="f-merge">
-      <h3>Combine entries</h3>
+      <h3>Regrouper des saisies</h3>
       <p id="m-text"></p>
-      <label>Area of the combined entry <select id="m-area"></select></label>
-      <label>Quantity <input id="m-qty" type="text" inputmode="decimal" required></label>
-      <p class="muted">The original entries are kept as deleted (visible with “Show deleted”) and can be restored.</p>
+      <label>Zone de la saisie regroupée <select id="m-area"></select></label>
+      <label>Quantité <input id="m-qty" type="text" inputmode="decimal" required></label>
+      <p class="muted">Les saisies d'origine sont conservées comme supprimées (visibles avec « Afficher les supprimés ») et peuvent être restaurées.</p>
       <div class="row">
-        <button class="btn primary" value="ok">Combine</button>
-        <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" value="ok">Regrouper</button>
+        <button class="btn" value="cancel" formnovalidate>Annuler</button>
       </div>
     </form>
   </dialog>
 
-  <!-- Add entry dialog -->
+  <!-- Ajouter une saisie -->
   <dialog id="d-add">
     <form method="dialog" id="f-add">
-      <h3>Add count entry</h3>
-      <label>Product code or barcode <input id="e-product" required list="dl-products" autocomplete="off"></label>
+      <h3>Ajouter une saisie de comptage</h3>
+      <label>Code article ou code-barres <input id="e-product" required list="dl-products" autocomplete="off"></label>
       <datalist id="dl-products"></datalist>
-      <label>Area <select id="e-area"></select></label>
-      <label>Quantity <input id="e-qty" type="text" inputmode="decimal" required></label>
-      <label>Counter <input id="e-counter" value="admin" required></label>
+      <label>Zone <select id="e-area"></select></label>
+      <label>Quantité <input id="e-qty" type="text" inputmode="decimal" required></label>
+      <label>Compteur <input id="e-counter" value="admin" required></label>
       <label>Note <input id="e-note"></label>
       <div class="row">
-        <button class="btn primary" value="ok">Add</button>
-        <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" value="ok">Ajouter</button>
+        <button class="btn" value="cancel" formnovalidate>Annuler</button>
       </div>
     </form>
   </dialog>
 
-  <!-- Add product dialog -->
+  <!-- Ajouter un article -->
   <dialog id="d-product">
     <form method="dialog" id="f-product">
-      <h3>Add product</h3>
+      <h3>Ajouter un article</h3>
       <label>Code <input id="n-code" required></label>
-      <label>Designation <input id="n-designation"></label>
-      <label>Barcode(s) <input id="n-barcode" placeholder="separate several with |"></label>
-      <label>Price <input id="n-price" inputmode="decimal"></label>
-      <label>Unit <input id="n-unit"></label>
-      <label>Expected stock <input id="n-stock" inputmode="decimal"></label>
+      <label>Désignation <input id="n-designation"></label>
+      <label>Code(s)-barres <input id="n-barcode" placeholder="plusieurs : séparez-les par |"></label>
+      <label>Prix <input id="n-price" inputmode="decimal"></label>
+      <label>Unité <input id="n-unit"></label>
+      <label>Stock attendu <input id="n-stock" inputmode="decimal"></label>
       <div class="row">
-        <button class="btn primary" value="ok">Add</button>
-        <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" value="ok">Ajouter</button>
+        <button class="btn" value="cancel" formnovalidate>Annuler</button>
       </div>
     </form>
   </dialog>

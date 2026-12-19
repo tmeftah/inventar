@@ -3,9 +3,9 @@
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const num = (v) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString(undefined, { maximumFractionDigits: 3 }));
-const money = (v) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-const dt = (v) => (v ? new Date(v).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '');
+const num = (v) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('fr-FR', { maximumFractionDigits: 3 }));
+const money = (v) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const dt = (v) => (v ? new Date(v).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '');
 const parseNum = (v) => {
   let s = String(v ?? '').trim().replace(/\s/g, '');
   if (s === '') return NaN;
@@ -13,6 +13,8 @@ const parseNum = (v) => {
   else s = s.replace(',', '.');
   return Number(s);
 };
+/** French plural: singular for 0 and 1. */
+const pl = (n, one, many) => (Math.abs(n) > 1 ? many : one);
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 // Search words, same rules as the phone: plain word = contained anywhere; "*" = wildcard,
@@ -46,7 +48,7 @@ async function api(path, { method, json, body, headers } = {}) {
   const res = await fetch(path, opts);
   if (res.status === 401 && path !== '/api/admin/login') {
     showLogin();
-    throw new Error('Session expired: please sign in again');
+    throw new Error('Session expirée : veuillez vous reconnecter');
   }
   const data = (res.headers.get('content-type') || '').includes('json') ? await res.json() : null;
   if (!res.ok) throw new Error((data && data.error) || res.statusText);
@@ -104,18 +106,19 @@ async function loadStats() {
   try {
     const s = await api('/api/admin/stats');
     $('stats').textContent =
-      `${num(s.products)} products · ${num(s.areas)} areas · ${num(s.counts)} entries · ` +
-      `${num(s.counted_products)} products counted · ${num(s.counters)} counters` +
-      (s.unknown ? ` · ${num(s.unknown)} unknown` : '') +
-      (s.last_sync ? ` · last sync ${dt(s.last_sync)}` : '');
+      `${num(s.products)} ${pl(s.products, 'article', 'articles')} · ${num(s.areas)} ${pl(s.areas, 'zone', 'zones')} · ` +
+      `${num(s.counts)} ${pl(s.counts, 'saisie', 'saisies')} · ${num(s.counted_products)} ${pl(s.counted_products, 'article compté', 'articles comptés')} · ` +
+      `${num(s.counters)} ${pl(s.counters, 'compteur', 'compteurs')}` +
+      (s.unknown ? ` · ${num(s.unknown)} ${pl(s.unknown, 'inconnu', 'inconnus')}` : '') +
+      (s.last_sync ? ` · dernière synchro ${dt(s.last_sync)}` : '');
   } catch {}
 }
 
 // ------------------------------------------------------------------ counts
 const productKey = (r) => (r.product_id ? 'p' + r.product_id : 'b' + r.scanned);
 const groupKeys = {
-  product: (r) => (r.product_id ? `${r.code} — ${r.designation || ''}` : `Unknown barcode ${r.scanned}`),
-  area: (r) => r.area || '(no area)',
+  product: (r) => (r.product_id ? `${r.code} — ${r.designation || ''}` : `Code-barres inconnu ${r.scanned}`),
+  area: (r) => r.area || '(sans zone)',
   counter: (r) => r.counter,
 };
 
@@ -143,8 +146,8 @@ function groupHeader(value, count, data) {
   const live = data.filter((r) => !r.deleted_at);
   const sum = live.reduce((s, r) => s + r.qty, 0);
   const dupKeys = new Set(live.filter((r) => r._dup > 1).map((r) => productKey(r) + '|' + r.area_id)).size;
-  return `${esc(value)} <span class="muted">(${count} entr${count === 1 ? 'y' : 'ies'})</span><span class="gsum">Σ ${num(sum)}</span>` +
-    (dupKeys ? `<span class="gdup">⚠ ${dupKeys} duplicate group${dupKeys > 1 ? 's' : ''}</span>` : '');
+  return `${esc(value)} <span class="muted">(${count} ${pl(count, 'saisie', 'saisies')})</span><span class="gsum">Σ ${num(sum)}</span>` +
+    (dupKeys ? `<span class="gdup">⚠ ${dupKeys} ${pl(dupKeys, 'groupe de doublons', 'groupes de doublons')}</span>` : '');
 }
 
 async function buildCountsTable() {
@@ -153,7 +156,8 @@ async function buildCountsTable() {
     height: '100%',
     layout: 'fitColumns',
     index: 'id',
-    placeholder: 'No count entries yet',
+    placeholder: 'Aucune saisie de comptage pour l\'instant',
+    columnDefaults: { headerFilterPlaceholder: 'Filtrer…' },
     selectableRows: true,
     selectableRowsRangeMode: 'click',
     editTriggerEvent: 'dblclick',
@@ -172,33 +176,33 @@ async function buildCountsTable() {
     columns: [
       { title: '#', field: 'id', width: 70, sorter: 'number' },
       { title: 'Date', field: 'counted_at', width: 135, formatter: (c) => dt(c.getValue()) },
-      { title: 'Counter', field: 'counter', width: 130, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
+      { title: 'Compteur', field: 'counter', width: 130, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
       {
-        title: 'Area', field: 'area', width: 150, headerFilter: 'input', cssClass: 'editable',
+        title: 'Zone', field: 'area', width: 150, headerFilter: 'input', cssClass: 'editable',
         editor: 'list', editorParams: () => ({ values: areaNames(), autocomplete: true, listOnEmpty: true }),
       },
       { title: 'Code', field: 'code', width: 120, editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => esc(c.getValue() ?? '—') },
-      { title: 'Designation', field: 'designation', minWidth: 180, headerFilter: 'input', formatter: (c) => esc(c.getValue() ?? (c.getData().product_id ? '' : 'Unknown barcode')) },
-      { title: 'Barcode', field: '_barcode', width: 130, headerFilter: 'input' },
+      { title: 'Désignation', field: 'designation', minWidth: 180, headerFilter: 'input', formatter: (c) => esc(c.getValue() ?? (c.getData().product_id ? '' : 'Code-barres inconnu')) },
+      { title: 'Code-barres', field: '_barcode', width: 130, headerFilter: 'input' },
       {
-        title: 'Qty', field: 'qty', width: 90, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable',
+        title: 'Qté', field: 'qty', width: 90, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable',
         formatter: (c) => `<b>${num(c.getValue())}</b>`, bottomCalc: (vals, rows) => rows.filter((r) => !r.deleted_at).reduce((s, r) => s + r.qty, 0), bottomCalcFormatter: (c) => `<b>${num(c.getValue())}</b>`,
       },
-      { title: 'Unit', field: 'unit', width: 70 },
-      { title: 'Price', field: 'price', width: 85, hozAlign: 'right', sorter: 'number', formatter: (c) => money(c.getValue()) },
+      { title: 'Unité', field: 'unit', width: 82 },
+      { title: 'Prix', field: 'price', width: 85, hozAlign: 'right', sorter: 'number', formatter: (c) => money(c.getValue()) },
       {
-        title: 'Value', field: '_value', width: 95, hozAlign: 'right', sorter: 'number', formatter: (c) => money(c.getValue()),
+        title: 'Valeur', field: '_value', width: 95, hozAlign: 'right', sorter: 'number', formatter: (c) => money(c.getValue()),
         bottomCalc: (vals, rows) => rows.filter((r) => !r.deleted_at).reduce((s, r) => s + (r._value || 0), 0), bottomCalcFormatter: (c) => money(c.getValue()),
       },
-      { title: 'Dup', field: '_dup', width: 70, hozAlign: 'center', sorter: 'number', formatter: (c) => (c.getValue() > 1 ? `<span class="badge">×${c.getValue()}</span>` : '') },
+      { title: 'Doubl.', field: '_dup', width: 88, hozAlign: 'center', sorter: 'number', formatter: (c) => (c.getValue() > 1 ? `<span class="badge">×${c.getValue()}</span>` : '') },
       { title: 'Note', field: 'note', minWidth: 120, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
       {
-        title: 'Status', field: 'edited', width: 95, headerSort: false,
+        title: 'Statut', field: 'edited', width: 100, headerSort: false,
         formatter: (c) => {
           const d = c.getData();
           if (d.merged_into) return `<span class="badge del">→ #${d.merged_into}</span>`;
-          if (d.deleted_at) return '<span class="badge del">deleted</span>';
-          return d.edited ? '<span class="badge edit">edited</span>' : '';
+          if (d.deleted_at) return '<span class="badge del">supprimé</span>';
+          return d.edited ? '<span class="badge edit">modifié</span>' : '';
         },
       },
     ],
@@ -214,7 +218,7 @@ async function buildCountsTable() {
     const body = {};
     if (field === 'qty') {
       const n = parseNum(v);
-      if (!Number.isFinite(n) || n < 0) { cell.restoreOldValue(); return toast('Invalid quantity', 'bad'); }
+      if (!Number.isFinite(n) || n < 0) { cell.restoreOldValue(); return toast('Quantité invalide', 'bad'); }
       body.qty = n;
     } else if (field === 'area') {
       const a = S.areas.find((x) => x.name === v);
@@ -226,7 +230,7 @@ async function buildCountsTable() {
       const updated = await api(`/api/admin/counts/${row.id}`, { method: 'PATCH', json: body });
       Object.assign(row, updated);
       refreshFlags();
-      toast('Saved', 'good');
+      toast('Enregistré', 'good');
     } catch (e) {
       cell.restoreOldValue();
       fail(e);
@@ -298,8 +302,8 @@ function updateSelection() {
   const live = sel.filter((r) => !r.deleted_at);
   const dead = sel.filter((r) => r.deleted_at);
   $('c-sel').textContent = sel.length
-    ? `${sel.length} selected · Σ qty ${num(live.reduce((s, r) => s + r.qty, 0))}`
-    : 'No rows selected (click rows, Shift+click for a range; double-click a cell to edit)';
+    ? `${sel.length} ${pl(sel.length, 'sélectionnée', 'sélectionnées')} · Σ qté ${num(live.reduce((s, r) => s + r.qty, 0))}`
+    : 'Aucune ligne sélectionnée (clic sur les lignes, Maj+clic pour une plage ; double-clic sur une cellule pour la modifier)';
   $('c-merge').disabled = live.length < 2 || dead.length > 0;
   $('c-delete').disabled = live.length === 0;
   $('c-restore').hidden = !$('c-deleted').checked;
@@ -309,10 +313,10 @@ function updateSelection() {
 function openMerge() {
   const sel = selected().filter((r) => !r.deleted_at);
   if (sel.length < 2) return;
-  if (new Set(sel.map(productKey)).size > 1) return toast('Only entries of the same product can be combined', 'bad');
+  if (new Set(sel.map(productKey)).size > 1) return toast('Seules les saisies d\'un même article peuvent être regroupées', 'bad');
   const total = sel.reduce((s, r) => s + r.qty, 0);
-  const label = sel[0].product_id ? `${sel[0].code} — ${sel[0].designation || ''}` : `unknown barcode ${sel[0].scanned}`;
-  $('m-text').innerHTML = `${sel.length} entries of <b>${esc(label)}</b><br>Quantities: ${sel.map((r) => num(r.qty)).join(' + ')} = <b>${num(total)}</b>`;
+  const label = sel[0].product_id ? `${sel[0].code} — ${sel[0].designation || ''}` : `code-barres inconnu ${sel[0].scanned}`;
+  $('m-text').innerHTML = `${sel.length} saisies de <b>${esc(label)}</b><br>Quantités : ${sel.map((r) => num(r.qty)).join(' + ')} = <b>${num(total)}</b>`;
   // Default area: the one that appears most often in the selection.
   const freq = {};
   sel.forEach((r) => (freq[r.area_id] = (freq[r.area_id] || 0) + 1));
@@ -324,10 +328,10 @@ function openMerge() {
   $('d-merge').onclose = async () => {
     if ($('d-merge').returnValue !== 'ok') return;
     const qty = parseNum($('m-qty').value);
-    if (!Number.isFinite(qty) || qty < 0) return toast('Invalid quantity', 'bad');
+    if (!Number.isFinite(qty) || qty < 0) return toast('Quantité invalide', 'bad');
     try {
       const r = await api('/api/admin/counts/merge', { json: { ids: sel.map((x) => x.id), area_id: Number($('m-area').value), qty } });
-      toast(`Combined into entry #${r.id}`, 'good');
+      toast(`Regroupé dans la saisie #${r.id}`, 'good');
       await loadCounts();
       loadStats();
     } catch (e) { fail(e); }
@@ -337,10 +341,10 @@ function openMerge() {
 async function deleteSelected() {
   const sel = selected().filter((r) => !r.deleted_at);
   if (!sel.length) return;
-  if (!confirm(`Delete ${sel.length} entr${sel.length === 1 ? 'y' : 'ies'}? (They can be restored via “Show deleted”.)`)) return;
+  if (!confirm(`Supprimer ${sel.length} ${pl(sel.length, 'saisie', 'saisies')} ? (Restauration possible via « Afficher les supprimés ».)`)) return;
   try {
     const r = await api('/api/admin/counts/delete', { json: { ids: sel.map((x) => x.id) } });
-    toast(`${r.deleted} deleted`, 'good');
+    toast(`${r.deleted} ${pl(r.deleted, 'supprimée', 'supprimées')}`, 'good');
     await loadCounts();
     loadStats();
   } catch (e) { fail(e); }
@@ -350,10 +354,10 @@ async function restoreSelected() {
   const sel = selected().filter((r) => r.deleted_at);
   if (!sel.length) return;
   const merged = sel.filter((r) => r.merged_into);
-  if (merged.length && !confirm(`${merged.length} of these were combined into another entry. Restoring them can double-count unless you delete the combined entry. Continue?`)) return;
+  if (merged.length && !confirm(`${merged.length} ${pl(merged.length, 'de ces saisies a été regroupée', 'de ces saisies ont été regroupées')} dans une autre saisie. Les restaurer peut compter en double, sauf si vous supprimez la saisie regroupée. Continuer ?`)) return;
   try {
     const r = await api('/api/admin/counts/restore', { json: { ids: sel.map((x) => x.id) } });
-    toast(`${r.restored} restored`, 'good');
+    toast(`${r.restored} ${pl(r.restored, 'restaurée', 'restaurées')}`, 'good');
     await loadCounts();
     loadStats();
   } catch (e) { fail(e); }
@@ -375,7 +379,7 @@ async function openAdd() {
       const r = await api('/api/admin/counts', {
         json: { product: $('e-product').value, area_id: Number($('e-area').value), qty: parseNum($('e-qty').value), counter: $('e-counter').value, note: $('e-note').value },
       });
-      toast(`Entry #${r.id} added`, 'good');
+      toast(`Saisie #${r.id} ajoutée`, 'good');
       await loadCounts();
       loadStats();
     } catch (e) { fail(e); }
@@ -394,50 +398,50 @@ setInterval(() => {
 const SUMMARY_COLS = {
   product: () => [
     { title: 'Code', field: 'code', width: 130 },
-    { title: 'Designation', field: 'designation', minWidth: 200 },
-    { title: 'Barcode', field: 'barcode', width: 140 },
-    { title: 'Unit', field: 'unit', width: 70 },
-    numCol('Counted', 'qty', true),
-    numCol('Expected', 'stock'),
-    { ...numCol('Difference', 'diff'), formatter: (c) => { const v = c.getValue(); c.getElement().classList.toggle('neg', v < 0); c.getElement().classList.toggle('pos', v > 0); return v === null ? '' : (v > 0 ? '+' : '') + num(v); } },
-    moneyCol('Price', 'price'),
-    moneyCol('Value', 'value', true),
-    numCol('Entries', 'entries', true),
-    { title: 'Areas', field: 'area_names', minWidth: 140 },
-    { title: 'Counters', field: 'counters', minWidth: 120 },
+    { title: 'Désignation', field: 'designation', minWidth: 200 },
+    { title: 'Code-barres', field: 'barcode', width: 140 },
+    { title: 'Unité', field: 'unit', width: 82 },
+    numCol('Compté', 'qty', true),
+    numCol('Attendu', 'stock'),
+    { ...numCol('Écart', 'diff'), formatter: (c) => { const v = c.getValue(); c.getElement().classList.toggle('neg', v < 0); c.getElement().classList.toggle('pos', v > 0); return v === null ? '' : (v > 0 ? '+' : '') + num(v); } },
+    moneyCol('Prix', 'price'),
+    moneyCol('Valeur', 'value', true),
+    numCol('Saisies', 'entries', true),
+    { title: 'Zones', field: 'area_names', minWidth: 140 },
+    { title: 'Compteurs', field: 'counters', minWidth: 120 },
   ],
   product_area: () => [
-    { title: 'Area', field: 'area', width: 150 },
+    { title: 'Zone', field: 'area', width: 150 },
     { title: 'Code', field: 'code', width: 130 },
-    { title: 'Designation', field: 'designation', minWidth: 200 },
-    { title: 'Barcode', field: 'barcode', width: 140 },
-    { title: 'Unit', field: 'unit', width: 70 },
-    numCol('Counted', 'qty', true),
-    moneyCol('Price', 'price'),
-    moneyCol('Value', 'value', true),
-    numCol('Entries', 'entries', true),
-    { title: 'Counters', field: 'counters', minWidth: 120 },
+    { title: 'Désignation', field: 'designation', minWidth: 200 },
+    { title: 'Code-barres', field: 'barcode', width: 140 },
+    { title: 'Unité', field: 'unit', width: 82 },
+    numCol('Compté', 'qty', true),
+    moneyCol('Prix', 'price'),
+    moneyCol('Valeur', 'value', true),
+    numCol('Saisies', 'entries', true),
+    { title: 'Compteurs', field: 'counters', minWidth: 120 },
   ],
   area: () => [
-    { title: 'Area', field: 'area', minWidth: 160 },
+    { title: 'Zone', field: 'area', minWidth: 160 },
     { title: 'Code', field: 'area_code', width: 90 },
-    numCol('Entries', 'entries', true),
-    numCol('Products', 'products'),
-    numCol('Total qty', 'qty', true),
-    moneyCol('Value', 'value', true),
-    { title: 'Counters', field: 'counters', minWidth: 150 },
-    { title: 'First count', field: 'first_at', width: 140, formatter: (c) => dt(c.getValue()) },
-    { title: 'Last count', field: 'last_at', width: 140, formatter: (c) => dt(c.getValue()) },
+    numCol('Saisies', 'entries', true),
+    numCol('Articles', 'products'),
+    numCol('Qté totale', 'qty', true),
+    moneyCol('Valeur', 'value', true),
+    { title: 'Compteurs', field: 'counters', minWidth: 150 },
+    { title: 'Premier comptage', field: 'first_at', width: 150, formatter: (c) => dt(c.getValue()) },
+    { title: 'Dernier comptage', field: 'last_at', width: 150, formatter: (c) => dt(c.getValue()) },
   ],
   counter: () => [
-    { title: 'Counter', field: 'counter', minWidth: 160 },
-    numCol('Entries', 'entries', true),
-    numCol('Products', 'products'),
-    numCol('Total qty', 'qty', true),
-    moneyCol('Value', 'value', true),
-    { title: 'Areas', field: 'area_names', minWidth: 150 },
-    { title: 'First count', field: 'first_at', width: 140, formatter: (c) => dt(c.getValue()) },
-    { title: 'Last count', field: 'last_at', width: 140, formatter: (c) => dt(c.getValue()) },
+    { title: 'Compteur', field: 'counter', minWidth: 160 },
+    numCol('Saisies', 'entries', true),
+    numCol('Articles', 'products'),
+    numCol('Qté totale', 'qty', true),
+    moneyCol('Valeur', 'value', true),
+    { title: 'Zones', field: 'area_names', minWidth: 150 },
+    { title: 'Premier comptage', field: 'first_at', width: 150, formatter: (c) => dt(c.getValue()) },
+    { title: 'Dernier comptage', field: 'last_at', width: 150, formatter: (c) => dt(c.getValue()) },
   ],
 };
 function numCol(title, field, sum) {
@@ -459,11 +463,11 @@ async function loadSummary() {
       height: '100%',
       layout: 'fitColumns',
       data: rows,
-      placeholder: 'Nothing counted yet',
+      placeholder: 'Rien n\'a encore été compté',
       columns: SUMMARY_COLS[by](),
       columnCalcs: 'both',
       groupBy: by === 'product_area' ? 'area' : false,
-      groupHeader: (v, count, data) => `${esc(v || '(no area)')} <span class="muted">(${count} products)</span><span class="gsum">Σ ${num(data.reduce((s, r) => s + r.qty, 0))}</span>`,
+      groupHeader: (v, count, data) => `${esc(v || '(sans zone)')} <span class="muted">(${count} ${pl(count, 'article', 'articles')})</span><span class="gsum">Σ ${num(data.reduce((s, r) => s + r.qty, 0))}</span>`,
     });
     tables.summary.on('tableBuilt', applySummaryFilter);
   } catch (e) { fail(e); }
@@ -485,7 +489,8 @@ async function loadProducts() {
     await tables.products.replaceData(S.products);
     applyProductsFilter();
     const inactive = S.products.filter((p) => !p.active).length;
-    $('p-info').textContent = `${num(S.products.length - inactive)} active products` + (inactive ? `, ${num(inactive)} inactive` : '');
+    const active = S.products.length - inactive;
+    $('p-info').textContent = `${num(active)} ${pl(active, 'article actif', 'articles actifs')}` + (inactive ? `, ${num(inactive)} ${pl(inactive, 'inactif', 'inactifs')}` : '');
   } catch (e) { fail(e); }
 }
 
@@ -494,33 +499,34 @@ async function buildProductsTable() {
     height: '100%',
     layout: 'fitColumns',
     index: 'id',
-    placeholder: 'No products: import a CSV file',
+    placeholder: 'Aucun article : importez un fichier CSV',
+    columnDefaults: { headerFilterPlaceholder: 'Filtrer…' },
     editTriggerEvent: 'dblclick',
     rowFormatter: (row) => row.getElement().classList.toggle('r-deleted', !row.getData().active),
     columns: [
       { title: 'Code', field: 'code', width: 140, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
-      { title: 'Designation', field: 'designation', minWidth: 220, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
-      { title: 'Barcode(s)', field: 'barcode', width: 180, editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => esc((c.getValue() || '').replace(/\|/g, ' | ')) },
-      { title: 'Price', field: 'price', width: 90, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => money(c.getValue()) },
-      { title: 'Unit', field: 'unit', width: 70, editor: 'input', cssClass: 'editable' },
-      { title: 'Expected', field: 'stock', width: 110, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => num(c.getValue()) },
-      { title: 'Entries', field: 'entries', width: 95, hozAlign: 'right', sorter: 'number' },
+      { title: 'Désignation', field: 'designation', minWidth: 220, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
+      { title: 'Code(s)-barres', field: 'barcode', width: 180, editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => esc((c.getValue() || '').replace(/\|/g, ' | ')) },
+      { title: 'Prix', field: 'price', width: 90, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => money(c.getValue()) },
+      { title: 'Unité', field: 'unit', width: 82, editor: 'input', cssClass: 'editable' },
+      { title: 'Attendu', field: 'stock', width: 110, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => num(c.getValue()) },
+      { title: 'Saisies', field: 'entries', width: 95, hozAlign: 'right', sorter: 'number' },
       {
-        title: 'Extra', field: 'extra', minWidth: 140, headerSort: false,
+        title: 'Infos compl.', field: 'extra', minWidth: 140, headerSort: false,
         formatter: (c) => { try { const o = JSON.parse(c.getValue() || 'null'); return o ? esc(Object.entries(o).map(([k, v]) => `${k}: ${v}`).join(' · ')) : ''; } catch { return ''; } },
       },
       {
-        title: 'Active', field: 'active', width: 90, hozAlign: 'center', formatter: 'tickCross',
+        title: 'Actif', field: 'active', width: 90, hozAlign: 'center', formatter: 'tickCross',
         cellClick: (e, cell) => patchProduct(cell, { active: !cell.getValue() }),
       },
       {
         title: '', width: 44, headerSort: false, hozAlign: 'center', formatter: () => '🗑',
         cellClick: async (e, cell) => {
           const p = cell.getRow().getData();
-          if (!confirm(`Delete product ${p.code}?` + (p.entries ? ' It has counts, so it will only be deactivated.' : ''))) return;
+          if (!confirm(`Supprimer l'article ${p.code} ?` + (p.entries ? ' Il a des comptages : il sera seulement désactivé.' : ''))) return;
           try {
             const r = await api(`/api/admin/products/${p.id}`, { method: 'DELETE' });
-            toast(r.deactivated ? 'Product deactivated (it has counts)' : 'Product deleted', 'good');
+            toast(r.deactivated ? 'Article désactivé (il a des comptages)' : 'Article supprimé', 'good');
             loadProducts();
           } catch (err) { fail(err); }
         },
@@ -537,7 +543,7 @@ async function patchProduct(cell, body) {
     const p = await api(`/api/admin/products/${row.getData().id}`, { method: 'PATCH', json: body });
     row.update({ ...p, entries: row.getData().entries });
     row.reformat();
-    toast('Saved', 'good');
+    toast('Enregistré', 'good');
   } catch (e) {
     if (cell.getOldValue && cell.getOldValue() !== undefined && cell.getField() in body) cell.restoreOldValue();
     fail(e);
@@ -564,11 +570,11 @@ async function previewImport(file) {
   try {
     preview = await api('/api/admin/products/preview', { body: file, headers: { 'Content-Type': 'text/csv' } });
   } catch (e) { $('p-file').value = ''; return fail(e); }
-  const labels = { code: 'Code *', designation: 'Designation', barcode: 'Barcode', price: 'Price', unit: 'Unit', stock: 'Expected stock' };
-  $('i-file').textContent = `“${file.name}”`;
-  $('i-meta').textContent = `${num(preview.rowCount)} rows · ${preview.headers.length} columns · encoding ${preview.encoding} · delimiter “${preview.delimiter === '\t' ? 'TAB' : preview.delimiter}”`;
+  const labels = { code: 'Code *', designation: 'Désignation', barcode: 'Code-barres', price: 'Prix', unit: 'Unité', stock: 'Stock attendu' };
+  $('i-file').textContent = `« ${file.name} »`;
+  $('i-meta').textContent = `${num(preview.rowCount)} lignes · ${preview.headers.length} colonnes · encodage ${preview.encoding} · séparateur « ${preview.delimiter === '\t' ? 'TAB' : preview.delimiter} »`;
   $('i-map').innerHTML = preview.fields
-    .map((f) => `<label>${labels[f] || f}<select data-field="${f}"><option value="-1">—</option>${preview.headers.map((h, i) => `<option value="${i}" ${preview.mapping[f] === i ? 'selected' : ''}>${esc(h || `(column ${i + 1})`)}</option>`).join('')}</select></label>`)
+    .map((f) => `<label>${labels[f] || f}<select data-field="${f}"><option value="-1">—</option>${preview.headers.map((h, i) => `<option value="${i}" ${preview.mapping[f] === i ? 'selected' : ''}>${esc(h || `(colonne ${i + 1})`)}</option>`).join('')}</select></label>`)
     .join('');
   renderSample();
   $('i-warn').innerHTML = preview.warnings.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('');
@@ -590,16 +596,16 @@ function renderSample() {
 
 async function runImport() {
   const mapping = currentMapping();
-  if (mapping.code < 0) return toast('Choose the column that contains the product code', 'bad');
+  if (mapping.code < 0) return toast('Choisissez la colonne qui contient le code article', 'bad');
   const deactivate = $('i-deactivate').checked;
-  if (deactivate && !confirm('Products that are not in this file will be deactivated. Continue?')) return;
+  if (deactivate && !confirm('Les articles absents de ce fichier seront désactivés. Continuer ?')) return;
   $('i-go').disabled = true;
   try {
     const r = await api(`/api/admin/products/import?mapping=${encodeURIComponent(JSON.stringify(mapping))}${deactivate ? '&deactivate=1' : ''}`, {
       body: importFile,
       headers: { 'Content-Type': 'text/csv' },
     });
-    toast(`Imported: ${r.inserted} new, ${r.updated} updated${r.skipped ? `, ${r.skipped} skipped` : ''}${r.deactivated ? `, ${r.deactivated} deactivated` : ''}`, 'good');
+    toast(`Importation : ${r.inserted} ${pl(r.inserted, 'nouveau', 'nouveaux')}, ${r.updated} ${pl(r.updated, 'mis à jour', 'mis à jour')}${r.skipped ? `, ${r.skipped} ${pl(r.skipped, 'ignoré', 'ignorés')}` : ''}${r.deactivated ? `, ${r.deactivated} ${pl(r.deactivated, 'désactivé', 'désactivés')}` : ''}`, 'good');
     cancelImport();
     loadProducts();
     loadStats();
@@ -623,7 +629,7 @@ function openAddProduct() {
       await api('/api/admin/products', {
         json: { code: $('n-code').value, designation: $('n-designation').value, barcode: $('n-barcode').value, price: $('n-price').value, unit: $('n-unit').value, stock: $('n-stock').value },
       });
-      toast('Product added', 'good');
+      toast('Article ajouté', 'good');
       loadProducts();
     } catch (e) { fail(e); }
   };
@@ -645,24 +651,25 @@ async function buildAreasTable() {
     height: '100%',
     layout: 'fitColumns',
     index: 'id',
-    placeholder: 'No areas yet',
+    placeholder: 'Aucune zone pour l\'instant',
+    columnDefaults: { headerFilterPlaceholder: 'Filtrer…' },
     editTriggerEvent: 'dblclick',
     movableRows: false,
     rowFormatter: (row) => row.getElement().classList.toggle('r-deleted', !row.getData().active),
     columns: [
-      { title: 'Order', field: 'sort', width: 80, sorter: 'number', editor: 'number', cssClass: 'editable' },
-      { title: 'Name', field: 'name', minWidth: 200, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
+      { title: 'Ordre', field: 'sort', width: 80, sorter: 'number', editor: 'number', cssClass: 'editable' },
+      { title: 'Nom', field: 'name', minWidth: 200, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
       { title: 'Code', field: 'code', width: 120, editor: 'input', cssClass: 'editable' },
-      { title: 'Entries', field: 'entries', width: 90, hozAlign: 'right', sorter: 'number' },
+      { title: 'Saisies', field: 'entries', width: 90, hozAlign: 'right', sorter: 'number' },
       { title: 'Active', field: 'active', width: 90, hozAlign: 'center', formatter: 'tickCross', cellClick: (e, cell) => patchArea(cell, { active: !cell.getValue() }) },
       {
         title: '', width: 44, headerSort: false, hozAlign: 'center', formatter: () => '🗑',
         cellClick: async (e, cell) => {
           const a = cell.getRow().getData();
-          if (!confirm(`Delete area “${a.name}”?` + (a.entries ? ' It has counts, so it will only be deactivated.' : ''))) return;
+          if (!confirm(`Supprimer la zone « ${a.name} » ?` + (a.entries ? ' Elle a des comptages : elle sera seulement désactivée.' : ''))) return;
           try {
             const r = await api(`/api/admin/areas/${a.id}`, { method: 'DELETE' });
-            toast(r.deactivated ? 'Area deactivated (it has counts)' : 'Area deleted', 'good');
+            toast(r.deactivated ? 'Zone désactivée (elle a des comptages)' : 'Zone supprimée', 'good');
             loadAreas();
           } catch (err) { fail(err); }
         },
@@ -676,7 +683,7 @@ async function buildAreasTable() {
 async function patchArea(cell, body) {
   try {
     await api(`/api/admin/areas/${cell.getRow().getData().id}`, { method: 'PATCH', json: body });
-    toast('Saved', 'good');
+    toast('Enregistré', 'good');
     loadAreas();
   } catch (e) {
     if (cell.getField() in body && 'restoreOldValue' in cell) cell.restoreOldValue();
@@ -707,7 +714,7 @@ function bind() {
   $('c-deleted').addEventListener('change', () => loadCounts());
   $('c-refresh').addEventListener('click', () => { loadCounts(); loadStats(); });
   $('c-add').addEventListener('click', openAdd);
-  $('c-csv').addEventListener('click', () => tables.counts.download('csv', `counts-view-${new Date().toISOString().slice(0, 10)}.csv`, { delimiter: ';', bom: true }));
+  $('c-csv').addEventListener('click', () => tables.counts.download('csv', `comptages-vue-${new Date().toISOString().slice(0, 10)}.csv`, { delimiter: ';', bom: true }));
   $('c-merge').addEventListener('click', openMerge);
   $('c-delete').addEventListener('click', deleteSelected);
   $('c-restore').addEventListener('click', restoreSelected);
@@ -741,7 +748,7 @@ function bind() {
     if (!names.length) return;
     try {
       const r = await api('/api/admin/areas', { json: { names } });
-      toast(`${r.created.length} added` + (r.skipped.length ? `, ${r.skipped.length} already existed` : ''), 'good');
+      toast(`${r.created.length} ${pl(r.created.length, 'ajoutée', 'ajoutées')}` + (r.skipped.length ? `, ${r.skipped.length} ${pl(r.skipped.length, 'existait déjà', 'existaient déjà')}` : ''), 'good');
       $('a-names').value = '';
       loadAreas();
     } catch (e) { fail(e); }
@@ -753,17 +760,17 @@ function bind() {
     try {
       await api('/api/admin/pin', { method: 'PUT', json: { pin: $('new-pin').value } });
       $('new-pin').value = '';
-      toast('Access code changed. Phones must enter the new code.', 'good');
+      toast('Code d\'accès modifié. Les téléphones doivent saisir le nouveau code.', 'good');
     } catch (err) { fail(err); }
   });
   $('f-reset').addEventListener('submit', async (e) => {
     e.preventDefault();
-    if ($('reset-confirm').value !== 'DELETE') return toast('Type DELETE to confirm', 'bad');
-    if (!confirm('Really delete ALL counts?')) return;
+    if ($('reset-confirm').value.trim().toUpperCase() !== 'SUPPRIMER') return toast('Tapez SUPPRIMER pour confirmer', 'bad');
+    if (!confirm('Vraiment supprimer TOUS les comptages ?')) return;
     try {
-      const r = await api('/api/admin/reset-counts', { json: { confirm: 'DELETE' } });
+      const r = await api('/api/admin/reset-counts', { json: { confirm: 'SUPPRIMER' } });
       $('reset-confirm').value = '';
-      toast(`${r.removed} entries removed. Backup: ${r.backup}`, 'good');
+      toast(`${r.removed} ${pl(r.removed, 'saisie supprimée', 'saisies supprimées')}. Sauvegarde : ${r.backup}`, 'good');
       loadStats();
     } catch (err) { fail(err); }
   });

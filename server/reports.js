@@ -15,7 +15,7 @@ const sql = {
     GROUP BY p.id
     HAVING entries > 0 OR @uncounted = 1
     UNION ALL
-    SELECT NULL, '(unknown)', 'Unknown barcode', c.barcode, '', NULL, NULL,
+    SELECT NULL, '(inconnu)', 'Code-barres inconnu', c.barcode, '', NULL, NULL,
            SUM(c.qty), COUNT(c.id), COUNT(DISTINCT c.area_id), GROUP_CONCAT(DISTINCT a.name),
            GROUP_CONCAT(DISTINCT c.counter), 1
     FROM counts c LEFT JOIN areas a ON a.id = c.area_id
@@ -23,8 +23,8 @@ const sql = {
     GROUP BY c.barcode
     ORDER BY 2`,
   product_area: `
-    SELECT a.name AS area, COALESCE(p.code, '(unknown)') AS code,
-           COALESCE(p.designation, 'Unknown barcode') AS designation,
+    SELECT a.name AS area, COALESCE(p.code, '(inconnu)') AS code,
+           COALESCE(p.designation, 'Code-barres inconnu') AS designation,
            COALESCE(p.barcode, c.barcode) AS barcode, p.unit, p.price,
            SUM(c.qty) AS qty, COUNT(c.id) AS entries, GROUP_CONCAT(DISTINCT c.counter) AS counters
     FROM counts c
@@ -58,7 +58,7 @@ const sql = {
     GROUP BY c.counter
     ORDER BY c.counter COLLATE NOCASE`,
   counts: `
-    SELECT c.id, c.counted_at, c.counter, a.name AS area, COALESCE(p.code, '(unknown)') AS code,
+    SELECT c.id, c.counted_at, c.counter, a.name AS area, COALESCE(p.code, '(inconnu)') AS code,
            p.designation, COALESCE(NULLIF(c.barcode, ''), p.barcode) AS barcode, c.qty, p.unit, p.price,
            c.qty * p.price AS value, c.note
     FROM counts c
@@ -74,7 +74,7 @@ const round = (n, d = 4) => (n === null || n === undefined ? null : Math.round(n
 
 export function summary(by, { uncounted = false } = {}) {
   const stmt = stmts[by];
-  if (!stmt || by === 'counts') throw Object.assign(new Error('Unknown grouping'), { statusCode: 400 });
+  if (!stmt || by === 'counts') throw Object.assign(new Error('Regroupement inconnu'), { statusCode: 400 });
   const needsParam = sql[by].includes('@uncounted');
   const rows = needsParam ? stmt.all({ uncounted: uncounted ? 1 : 0 }) : stmt.all();
   for (const r of rows) {
@@ -87,37 +87,37 @@ export function summary(by, { uncounted = false } = {}) {
 // Column definitions shared by the Excel and CSV exports.
 const COLUMNS = {
   product: [
-    ['code', 'Code', 16], ['designation', 'Designation', 40], ['barcode', 'Barcode', 18], ['unit', 'Unit', 8],
-    ['qty', 'Counted', 11], ['stock', 'Expected', 11], ['diff', 'Difference', 11], ['price', 'Price', 10],
-    ['value', 'Value', 12], ['entries', 'Entries', 9], ['area_names', 'Areas', 30], ['counters', 'Counters', 25],
+    ['code', 'Code', 16], ['designation', 'Désignation', 40], ['barcode', 'Code-barres', 18], ['unit', 'Unité', 8],
+    ['qty', 'Compté', 11], ['stock', 'Attendu', 11], ['diff', 'Écart', 11], ['price', 'Prix', 10],
+    ['value', 'Valeur', 12], ['entries', 'Saisies', 9], ['area_names', 'Zones', 30], ['counters', 'Compteurs', 25],
   ],
   product_area: [
-    ['area', 'Area', 20], ['code', 'Code', 16], ['designation', 'Designation', 40], ['barcode', 'Barcode', 18],
-    ['unit', 'Unit', 8], ['qty', 'Counted', 11], ['price', 'Price', 10], ['value', 'Value', 12],
-    ['entries', 'Entries', 9], ['counters', 'Counters', 25],
+    ['area', 'Zone', 20], ['code', 'Code', 16], ['designation', 'Désignation', 40], ['barcode', 'Code-barres', 18],
+    ['unit', 'Unité', 8], ['qty', 'Compté', 11], ['price', 'Prix', 10], ['value', 'Valeur', 12],
+    ['entries', 'Saisies', 9], ['counters', 'Compteurs', 25],
   ],
   area: [
-    ['area', 'Area', 24], ['area_code', 'Area code', 12], ['entries', 'Entries', 9], ['products', 'Products', 10],
-    ['qty', 'Total qty', 12], ['value', 'Value', 12], ['counters', 'Counters', 30],
-    ['first_at', 'First count', 20], ['last_at', 'Last count', 20],
+    ['area', 'Zone', 24], ['area_code', 'Code zone', 12], ['entries', 'Saisies', 9], ['products', 'Articles', 10],
+    ['qty', 'Qté totale', 12], ['value', 'Valeur', 12], ['counters', 'Compteurs', 30],
+    ['first_at', 'Premier comptage', 20], ['last_at', 'Dernier comptage', 20],
   ],
   counter: [
-    ['counter', 'Counter', 24], ['entries', 'Entries', 9], ['products', 'Products', 10], ['qty', 'Total qty', 12],
-    ['value', 'Value', 12], ['area_names', 'Areas', 30], ['first_at', 'First count', 20], ['last_at', 'Last count', 20],
+    ['counter', 'Compteur', 24], ['entries', 'Saisies', 9], ['products', 'Articles', 10], ['qty', 'Qté totale', 12],
+    ['value', 'Valeur', 12], ['area_names', 'Zones', 30], ['first_at', 'Premier comptage', 20], ['last_at', 'Dernier comptage', 20],
   ],
   counts: [
-    ['id', '#', 8], ['counted_at', 'Date', 20], ['counter', 'Counter', 18], ['area', 'Area', 18], ['code', 'Code', 16],
-    ['designation', 'Designation', 40], ['barcode', 'Barcode', 18], ['qty', 'Qty', 10], ['unit', 'Unit', 8],
-    ['price', 'Price', 10], ['value', 'Value', 12], ['note', 'Note', 30],
+    ['id', '#', 8], ['counted_at', 'Date', 20], ['counter', 'Compteur', 18], ['area', 'Zone', 18], ['code', 'Code', 16],
+    ['designation', 'Désignation', 40], ['barcode', 'Code-barres', 18], ['qty', 'Qté', 10], ['unit', 'Unité', 8],
+    ['price', 'Prix', 10], ['value', 'Valeur', 12], ['note', 'Note', 30],
   ],
 };
 
 const SHEETS = [
-  ['product', 'By product'],
-  ['product_area', 'By product & area'],
-  ['area', 'By area'],
-  ['counter', 'By counter'],
-  ['counts', 'All entries'],
+  ['product', 'Par article'],
+  ['product_area', 'Par article et zone'],
+  ['area', 'Par zone'],
+  ['counter', 'Par compteur'],
+  ['counts', 'Toutes les saisies'],
 ];
 
 const DATES = new Set(['counted_at', 'first_at', 'last_at']);
@@ -132,7 +132,7 @@ export async function buildWorkbook() {
       key: k,
       header,
       width,
-      style: k === 'price' || k === 'value' ? { numFmt: '#,##0.00' } : DATES.has(k) ? { numFmt: 'yyyy-mm-dd hh:mm' } : {},
+      style: k === 'price' || k === 'value' ? { numFmt: '#,##0.00' } : DATES.has(k) ? { numFmt: 'dd/mm/yyyy hh:mm' } : {},
     }));
     for (const r of rows) {
       const out = {};

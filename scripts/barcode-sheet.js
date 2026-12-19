@@ -13,7 +13,7 @@ import { readCsvBuffer, suggestMapping } from '../server/csv.js';
 
 const [input, output = 'barcodes.html'] = process.argv.slice(2);
 if (!input) {
-  console.error('Usage: node scripts/barcode-sheet.js <products.csv> [out.html]');
+  console.error('Utilisation : node scripts/barcode-sheet.js <articles.csv> [sortie.html]');
   process.exit(1);
 }
 
@@ -66,7 +66,7 @@ function code128Bits(text) {
   const values = [104];
   for (const ch of text) {
     const c = ch.charCodeAt(0);
-    if (c < 32 || c > 126) throw new Error(`Character not supported in Code 128B: ${ch}`);
+    if (c < 32 || c > 126) throw new Error(`Caractère non pris en charge en Code 128B : ${ch}`);
     values.push(c - 32);
   }
   values.push(values.reduce((s, v, i) => s + v * (i === 0 ? 1 : i), 0) % 103, 106);
@@ -139,7 +139,7 @@ function barcodeSvg(value) {
 const { headers, rows } = readCsvBuffer(fs.readFileSync(input));
 const map = suggestMapping(headers);
 if (map.code === -1) {
-  console.error('Could not find the product code column in', headers);
+  console.error('Colonne du code article introuvable parmi', headers);
   process.exit(1);
 }
 const val = (r, f) => (map[f] === -1 ? '' : (r[map[f]] || '').trim());
@@ -150,8 +150,8 @@ for (const r of rows) {
   if (!code) continue;
   const barcodes = val(r, 'barcode').split(/[|,]/).map((b) => b.trim()).filter(Boolean);
   const base = { code, designation: val(r, 'designation'), unit: val(r, 'unit') };
-  if (!barcodes.length) labels.push({ ...base, value: code, note: 'no EAN – article code' });
-  barcodes.forEach((b, i) => labels.push({ ...base, value: b, note: barcodes.length > 1 ? `barcode ${i + 1} of ${barcodes.length}` : '' }));
+  if (!barcodes.length) labels.push({ ...base, value: code, note: 'sans EAN – code article' });
+  barcodes.forEach((b, i) => labels.push({ ...base, value: b, note: barcodes.length > 1 ? `code-barres ${i + 1} sur ${barcodes.length}` : '' }));
 }
 
 const cards = labels
@@ -164,10 +164,10 @@ const cards = labels
   .join('\n');
 
 const html = `<!DOCTYPE html>
-<html lang="en">
+<html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Barcode labels – ${esc(path.basename(input))}</title>
+<title>Étiquettes code-barres – ${esc(path.basename(input))}</title>
 <style>
   @page { size: A4; margin: 8mm; }
   * { box-sizing: border-box; }
@@ -191,10 +191,10 @@ const html = `<!DOCTYPE html>
 </head>
 <body>
 <div class="intro">
-  <h1>Barcode labels (${labels.length} labels, ${rows.length} products)</h1>
-  <p>Source: <code>${esc(path.basename(input))}</code>. Print on A4 at <b>100 % scale</b> (no “fit to page”), or scan straight from the screen.
-  Products without EAN carry a Code 128 of their article code; the app finds them as well.</p>
-  <button onclick="window.print()">Print</button>
+  <h1>Étiquettes code-barres (${labels.length} étiquettes, ${rows.length} articles)</h1>
+  <p>Source : <code>${esc(path.basename(input))}</code>. Imprimez en A4 à l'<b>échelle 100 %</b> (sans « ajuster à la page »), ou scannez directement à l'écran.
+  Les articles sans EAN portent un Code 128 de leur code article ; l'application les retrouve aussi.</p>
+  <button onclick="window.print()">Imprimer</button>
 </div>
 <div class="sheet">
 ${cards}
@@ -204,4 +204,4 @@ ${cards}
 `;
 
 fs.writeFileSync(output, html);
-console.log(`${labels.length} labels for ${rows.length} products -> ${output}`);
+console.log(`${labels.length} étiquettes pour ${rows.length} articles -> ${output}`);

@@ -90,13 +90,13 @@ export default async function adminRoutes(app) {
   // ---------------------------------------------------------------- session
   app.post('/api/admin/login', async (req, reply) => {
     const key = `admin:${req.ip}`;
-    if (isBlocked(key)) return reply.code(429).send({ error: 'Too many attempts. Wait 10 minutes.' });
+    if (isBlocked(key)) return reply.code(429).send({ error: 'Trop de tentatives. Réessayez dans 10 minutes.' });
     if (!config.adminPassword) {
-      return reply.code(503).send({ error: 'ADMIN_PASSWORD is not configured on the server.' });
+      return reply.code(503).send({ error: 'ADMIN_PASSWORD n\'est pas configuré sur le serveur.' });
     }
     if (!checkAdminPassword(str(req.body?.password, 200))) {
       recordFail(key);
-      return reply.code(401).send({ error: 'Wrong password' });
+      return reply.code(401).send({ error: 'Mot de passe incorrect' });
     }
     clearFails(key);
     reply.setCookie(ADMIN_COOKIE, issueAdminToken(), {
@@ -126,9 +126,9 @@ export default async function adminRoutes(app) {
     adm.post('/api/admin/counts', async (req, reply) => {
       const b = req.body || {};
       const qty = Number(b.qty);
-      if (!Number.isFinite(qty) || qty < 0) return reply.code(400).send({ error: 'Invalid quantity' });
+      if (!Number.isFinite(qty) || qty < 0) return reply.code(400).send({ error: 'Quantité invalide' });
       const productId = findProduct(b.product);
-      if (!productId && !str(b.barcode)) return reply.code(400).send({ error: 'Unknown product code/barcode' });
+      if (!productId && !str(b.barcode)) return reply.code(400).send({ error: 'Code article ou code-barres inconnu' });
       const areaId = Number(b.area_id);
       const info = q.insertCount.run({
         uid: `admin-${crypto.randomUUID()}`,
@@ -146,28 +146,28 @@ export default async function adminRoutes(app) {
     adm.patch('/api/admin/counts/:id', async (req, reply) => {
       const id = Number(req.params.id);
       const cur = q.countById.get(id);
-      if (!cur) return reply.code(404).send({ error: 'Not found' });
+      if (!cur) return reply.code(404).send({ error: 'Introuvable' });
       const b = req.body || {};
       const set = {};
       if ('qty' in b) {
         const qty = Number(b.qty);
-        if (!Number.isFinite(qty) || qty < 0) return reply.code(400).send({ error: 'Invalid quantity' });
+        if (!Number.isFinite(qty) || qty < 0) return reply.code(400).send({ error: 'Quantité invalide' });
         set.qty = qty;
       }
       if ('area_id' in b) {
         const a = b.area_id === null || b.area_id === '' ? null : Number(b.area_id);
-        if (a !== null && !q.areaById.get(a)) return reply.code(400).send({ error: 'Unknown area' });
+        if (a !== null && !q.areaById.get(a)) return reply.code(400).send({ error: 'Zone inconnue' });
         set.area_id = a;
       }
       if ('counter' in b) {
         const c = str(b.counter, 80);
-        if (!c) return reply.code(400).send({ error: 'Counter name required' });
+        if (!c) return reply.code(400).send({ error: 'Nom du compteur obligatoire' });
         set.counter = c;
       }
       if ('note' in b) set.note = str(b.note, 500);
       if ('product' in b) {
         const pid = findProduct(b.product);
-        if (!pid) return reply.code(400).send({ error: `No product with code or barcode "${str(b.product)}"` });
+        if (!pid) return reply.code(400).send({ error: `Aucun article avec le code ou code-barres « ${str(b.product)} »` });
         set.product_id = pid;
       }
       const keys = Object.keys(set);
@@ -199,17 +199,17 @@ export default async function adminRoutes(app) {
     // Combine several entries of the same product into one (qty summed); originals are kept as deleted.
     adm.post('/api/admin/counts/merge', async (req, reply) => {
       const list = ids(req.body?.ids);
-      if (list.length < 2) return reply.code(400).send({ error: 'Select at least 2 entries' });
+      if (list.length < 2) return reply.code(400).send({ error: 'Sélectionnez au moins 2 saisies' });
       const rows = list.map((id) => q.countById.get(id));
-      if (rows.some((r) => !r || r.deleted_at)) return reply.code(400).send({ error: 'Some entries no longer exist' });
+      if (rows.some((r) => !r || r.deleted_at)) return reply.code(400).send({ error: 'Certaines saisies n\'existent plus' });
       const key = (r) => (r.product_id ? `p${r.product_id}` : `b${r.scanned}`);
       if (new Set(rows.map(key)).size > 1) {
-        return reply.code(400).send({ error: 'Only entries of the same product can be combined' });
+        return reply.code(400).send({ error: 'Seules les saisies d\'un même article peuvent être regroupées' });
       }
       let areaId = req.body?.area_id;
       if (areaId === undefined) {
         const areas = new Set(rows.map((r) => r.area_id));
-        if (areas.size > 1) return reply.code(400).send({ error: 'Entries are in different areas: choose one' });
+        if (areas.size > 1) return reply.code(400).send({ error: 'Les saisies sont dans des zones différentes : choisissez-en une' });
         areaId = rows[0].area_id;
       }
       areaId = areaId === null || areaId === '' ? null : Number(areaId);
@@ -219,7 +219,7 @@ export default async function adminRoutes(app) {
       const counters = [...new Set(rows.map((r) => r.counter))].join(', ').slice(0, 80);
       const latest = rows.map((r) => r.counted_at).sort().at(-1);
       const notes = rows.map((r) => r.note).filter(Boolean);
-      const note = [`Combined from #${rows.map((r) => r.id).join(', #')}`, ...notes].join(' | ').slice(0, 500);
+      const note = [`Regroupé depuis #${rows.map((r) => r.id).join(', #')}`, ...notes].join(' | ').slice(0, 500);
 
       const newId = db.transaction(() => {
         const info = q.insertCount.run({
@@ -248,7 +248,7 @@ export default async function adminRoutes(app) {
       const buf = await buildWorkbook();
       return sendFile(
         reply,
-        `inventory-${stamp()}.xlsx`,
+        `inventaire-${stamp()}.xlsx`,
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         buf
       );
@@ -257,16 +257,16 @@ export default async function adminRoutes(app) {
     adm.get('/api/admin/export.csv', async (req, reply) => {
       const by = req.query.by || 'product';
       const csv = summaryCsv(by, { uncounted: req.query.uncounted === '1' });
-      return sendFile(reply, `inventory-${by}-${stamp()}.csv`, 'text/csv; charset=utf-8', csv);
+      return sendFile(reply, `inventaire-${by}-${stamp()}.csv`, 'text/csv; charset=utf-8', csv);
     });
 
     // ------------------------------------------------------------ products
     adm.get('/api/admin/products', async () => q.products.all());
 
     adm.post('/api/admin/products/preview', async (req, reply) => {
-      if (!Buffer.isBuffer(req.body) || !req.body.length) return reply.code(400).send({ error: 'Empty file' });
+      if (!Buffer.isBuffer(req.body) || !req.body.length) return reply.code(400).send({ error: 'Fichier vide' });
       const { encoding, delimiter, headers, rows } = readCsvBuffer(req.body);
-      if (!headers.length) return reply.code(400).send({ error: 'No header row found' });
+      if (!headers.length) return reply.code(400).send({ error: 'Aucune ligne d\'en-tête trouvée' });
       const mapping = suggestMapping(headers);
       return {
         encoding,
@@ -281,12 +281,12 @@ export default async function adminRoutes(app) {
     });
 
     adm.post('/api/admin/products/import', async (req, reply) => {
-      if (!Buffer.isBuffer(req.body) || !req.body.length) return reply.code(400).send({ error: 'Empty file' });
+      if (!Buffer.isBuffer(req.body) || !req.body.length) return reply.code(400).send({ error: 'Fichier vide' });
       let mapping;
       try {
         mapping = JSON.parse(req.query.mapping || '{}');
       } catch {
-        return reply.code(400).send({ error: 'Invalid mapping' });
+        return reply.code(400).send({ error: 'Correspondance des colonnes invalide' });
       }
       const deactivateMissing = req.query.deactivate === '1';
       const { headers, rows } = readCsvBuffer(req.body);
@@ -295,7 +295,7 @@ export default async function adminRoutes(app) {
         const i = Number(mapping[f]);
         col[f] = Number.isInteger(i) && i >= 0 && i < headers.length ? i : -1;
       }
-      if (col.code === -1) return reply.code(400).send({ error: 'Map a column to "code"' });
+      if (col.code === -1) return reply.code(400).send({ error: 'Associez une colonne au champ « code »' });
       const mappedIdx = new Set(Object.values(col).filter((i) => i !== -1));
       const fields = Object.keys(col).filter((f) => f !== 'code' && col[f] !== -1);
 
@@ -352,8 +352,8 @@ export default async function adminRoutes(app) {
     adm.post('/api/admin/products', async (req, reply) => {
       const b = req.body || {};
       const code = str(b.code, 100);
-      if (!code) return reply.code(400).send({ error: 'Code required' });
-      if (q.productByCode.get(code)) return reply.code(409).send({ error: 'Code already exists' });
+      if (!code) return reply.code(400).send({ error: 'Code obligatoire' });
+      if (q.productByCode.get(code)) return reply.code(409).send({ error: 'Ce code existe déjà' });
       const info = db
         .prepare('INSERT INTO products (code, designation, barcode, price, unit, stock) VALUES (?, ?, ?, ?, ?, ?)')
         .run(code, str(b.designation, 500), cleanBarcodes(b.barcode), parseNumber(b.price), str(b.unit, 50), parseNumber(b.stock));
@@ -363,14 +363,14 @@ export default async function adminRoutes(app) {
 
     adm.patch('/api/admin/products/:id', async (req, reply) => {
       const id = Number(req.params.id);
-      if (!q.productById.get(id)) return reply.code(404).send({ error: 'Not found' });
+      if (!q.productById.get(id)) return reply.code(404).send({ error: 'Introuvable' });
       const b = req.body || {};
       const set = {};
       if ('code' in b) {
         const code = str(b.code, 100);
-        if (!code) return reply.code(400).send({ error: 'Code required' });
+        if (!code) return reply.code(400).send({ error: 'Code obligatoire' });
         const other = q.productByCode.get(code);
-        if (other && other.id !== id) return reply.code(409).send({ error: 'Code already exists' });
+        if (other && other.id !== id) return reply.code(409).send({ error: 'Ce code existe déjà' });
         set.code = code;
       }
       if ('designation' in b) set.designation = str(b.designation, 500);
@@ -426,7 +426,7 @@ export default async function adminRoutes(app) {
           }
         }
       })();
-      if (!created.length && !skipped.length) return reply.code(400).send({ error: 'Name required' });
+      if (!created.length && !skipped.length) return reply.code(400).send({ error: 'Nom obligatoire' });
       return { created, skipped };
     });
 
@@ -436,7 +436,7 @@ export default async function adminRoutes(app) {
       const set = {};
       if ('name' in b) {
         set.name = str(b.name, 100);
-        if (!set.name) return reply.code(400).send({ error: 'Name required' });
+        if (!set.name) return reply.code(400).send({ error: 'Nom obligatoire' });
       }
       if ('code' in b) set.code = str(b.code, 50) || null;
       if ('sort' in b) set.sort = Number(b.sort) || 0;
@@ -446,7 +446,7 @@ export default async function adminRoutes(app) {
       try {
         db.prepare(`UPDATE areas SET ${keys.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...set, id });
       } catch (e) {
-        if (String(e.code).startsWith('SQLITE_CONSTRAINT')) return reply.code(409).send({ error: 'Name already exists' });
+        if (String(e.code).startsWith('SQLITE_CONSTRAINT')) return reply.code(409).send({ error: 'Ce nom existe déjà' });
         throw e;
       }
       return { ok: true };
@@ -465,7 +465,7 @@ export default async function adminRoutes(app) {
     // ------------------------------------------------------------ settings
     adm.put('/api/admin/pin', async (req, reply) => {
       const pin = str(req.body?.pin, 32);
-      if (pin.length < 4) return reply.code(400).send({ error: 'PIN must have at least 4 characters' });
+      if (pin.length < 4) return reply.code(400).send({ error: 'Le code doit contenir au moins 4 caractères' });
       setCounterPin(pin);
       return { ok: true };
     });
@@ -475,12 +475,12 @@ export default async function adminRoutes(app) {
       backupTo(tmp);
       const data = fs.readFileSync(tmp);
       fs.unlinkSync(tmp);
-      return sendFile(reply, `inventar-backup-${stamp()}.db`, 'application/octet-stream', data);
+      return sendFile(reply, `inventaire-sauvegarde-${stamp()}.db`, 'application/octet-stream', data);
     });
 
     // Start a new inventory: archive the database, then remove every count.
     adm.post('/api/admin/reset-counts', async (req, reply) => {
-      if (req.body?.confirm !== 'DELETE') return reply.code(400).send({ error: 'Type DELETE to confirm' });
+      if (req.body?.confirm !== 'SUPPRIMER') return reply.code(400).send({ error: 'Tapez SUPPRIMER pour confirmer' });
       const file = backupTo(path.join(config.backupDir, `before-reset-${stamp()}.db`));
       const n = db.prepare('DELETE FROM counts').run().changes;
       settings.set('last_reset', nowIso());
