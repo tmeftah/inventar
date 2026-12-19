@@ -1,0 +1,25 @@
+# Production behind Traefik (TLS via the certificate resolver; no port published on the host).
+services:
+  app:
+    environment:
+      NODE_ENV: production
+    networks:
+      - traefik
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=${TRAEFIK_NETWORK:-traefik}
+      - traefik.http.routers.${APP_NAME:-inventar}.rule=Host(`${DOMAIN:?set DOMAIN in .env}`)
+      - traefik.http.routers.${APP_NAME:-inventar}.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+      - traefik.http.routers.${APP_NAME:-inventar}.tls=true
+      - traefik.http.routers.${APP_NAME:-inventar}.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      - traefik.http.services.${APP_NAME:-inventar}.loadbalancer.server.port=3000
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+networks:
+  traefik:
+    external: true
+    name: ${TRAEFIK_NETWORK:-traefik}

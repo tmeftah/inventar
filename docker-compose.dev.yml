@@ -1,0 +1,20 @@
+# Development: source mounted, auto-restart on server changes, port published on the host.
+services:
+  app:
+    restart: "no"
+    environment:
+      NODE_ENV: development
+      HOST: 0.0.0.0
+      TLS_CERT: ${TLS_CERT:-}
+      TLS_KEY: ${TLS_KEY:-}
+      TLS_CA: ${TLS_CA:-}
+    command: ["node", "--watch-path=server", "server/index.js"]
+    ports:
+      # all interfaces: reachable from phones/PCs in the LAN
+      - "0.0.0.0:${DEV_PORT:-3000}:3000"
+    volumes:
+      - ./server:/app/server:ro
+      - ./public:/app/public:ro
+      - ./scripts:/app/scripts:ro
+    healthcheck:
+      disable: true

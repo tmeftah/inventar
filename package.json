@@ -1,0 +1,27 @@
+{
+  "name": "inventar",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mobile stock-taking (inventory count) app with admin consolidation",
+  "type": "module",
+  "main": "server/index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch-path=server server/index.js",
+    "backup": "node scripts/backup.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@fastify/compress": "^9.4.2",
+    "@fastify/cookie": "^11.1.6",
+    "@fastify/static": "^11.0.0",
+    "barcode-detector": "^3.2.6",
+    "better-sqlite3": "^13.2.0",
+    "exceljs": "^4.4.0",
+    "fastify": "^5.12.10",
+    "tabulator-tables": "^6.7.1"
+  }
+}

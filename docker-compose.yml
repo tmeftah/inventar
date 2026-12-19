@@ -1,0 +1,19 @@
+# Base definition, extended by docker-compose.dev.yml or docker-compose.prod.yml (see Makefile).
+name: ${APP_NAME:-inventar}
+
+services:
+  app:
+    build: .
+    image: ${APP_NAME:-inventar}:latest
+    restart: unless-stopped
+    # Runs as the host user that owns ./data (set by the Makefile), so the bind mount is writable.
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    environment:
+      DATA_DIR: /data
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      COUNTER_PIN: ${COUNTER_PIN:-}
+      SECRET: ${SECRET:-}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_KEEP: ${BACKUP_KEEP:-30}
+    volumes:
+      - ${DATA_PATH:-./data}:/data

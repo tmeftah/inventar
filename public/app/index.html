@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f4e79">
+  <title>Inventar</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <!-- 1. PIN -->
+  <section id="s-pin" class="screen center" hidden>
+    <img src="/icon.svg" alt="" width="72" height="72">
+    <h1>Inventar</h1>
+    <form id="f-pin" class="stack" autocomplete="off">
+      <label for="pin">Access code</label>
+      <input id="pin" type="password" inputmode="numeric" autocomplete="off" required maxlength="32">
+      <button class="btn primary" type="submit">Enter</button>
+      <p class="error" id="pin-err"></p>
+    </form>
+  </section>
+
+  <!-- 2. Name -->
+  <section id="s-name" class="screen center" hidden>
+    <h1>Who is counting?</h1>
+    <form id="f-name" class="stack" autocomplete="off">
+      <label for="name">Your name</label>
+      <input id="name" type="text" required maxlength="80" autocapitalize="words" list="names">
+      <datalist id="names"></datalist>
+      <button class="btn primary" type="submit">Continue</button>
+    </form>
+  </section>
+
+  <!-- 3. Area -->
+  <section id="s-area" class="screen" hidden>
+    <header class="bar"><button class="link" id="area-back" type="button">‹ Back</button><h2>Where are you counting?</h2></header>
+    <input id="area-filter" type="search" placeholder="Filter areas…" autocomplete="off" hidden>
+    <div id="area-list" class="list"></div>
+    <p class="muted center-text" id="area-empty" hidden>No areas yet. Ask the admin to create them.</p>
+  </section>
+
+  <!-- 4. Home -->
+  <section id="s-home" class="screen" hidden>
+    <header class="bar home-bar">
+      <button class="chip" id="chip-name" type="button"></button>
+      <button class="chip area" id="chip-area" type="button"></button>
+      <span class="sync" id="sync"></span>
+    </header>
+    <button class="btn scan" id="btn-scan" type="button">
+      <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path fill="currentColor" d="M3 5v4h2V5h4V3H5a2 2 0 0 0-2 2m2 10H3v4a2 2 0 0 0 2 2h4v-2H5zm14 4h-4v2h4a2 2 0 0 0 2-2v-4h-2zm0-16h-4v2h4v4h2V5a2 2 0 0 0-2-2M7 7h2v10H7zm4 0h1v10h-1zm3 0h3v10h-3z"/></svg>
+      Scan barcode
+    </button>
+    <div class="search">
+      <input id="q" type="search" placeholder="Code, name or barcode (* = wildcard)" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
+    </div>
+    <div id="results" class="list" hidden></div>
+    <div id="recent-wrap">
+      <h3 class="section">My last entries <span id="recent-count" class="muted"></span></h3>
+      <div id="recent" class="list"></div>
+      <p class="muted center-text" id="recent-empty">Nothing counted yet.</p>
+    </div>
+    <footer class="foot">
+      <span class="muted" id="info"></span>
+      <button class="link" id="btn-end" type="button">End session</button>
+    </footer>
+  </section>
+
+  <!-- 5. Scanner -->
+  <section id="s-scan" class="screen scan-screen" hidden>
+    <video id="video" playsinline muted></video>
+    <div class="frame"><div class="laser"></div></div>
+    <div class="scan-top">
+      <button class="round" id="scan-close" type="button" aria-label="Close">✕</button>
+      <span class="scan-area" id="scan-area"></span>
+      <button class="round" id="scan-torch" type="button" aria-label="Flashlight" hidden>💡</button>
+    </div>
+    <div class="scan-bottom">
+      <p id="scan-msg">Point the camera at a barcode</p>
+      <button class="btn ghost" id="scan-search" type="button">Type / search instead</button>
+    </div>
+  </section>
+
+  <!-- Quantity sheet (used from scanner and search) -->
+  <div id="sheet" class="sheet" hidden>
+    <form class="sheet-card" id="f-qty" autocomplete="off">
+      <div class="p-head">
+        <div class="p-name" id="p-name"></div>
+        <div class="p-meta" id="p-meta"></div>
+        <div class="p-here" id="p-here"></div>
+      </div>
+      <div class="qty-row">
+        <button type="button" class="btn step" data-step="-1" aria-label="Minus">−</button>
+        <input id="qty" inputmode="decimal" enterkeyhint="done" autocomplete="off" placeholder="Qty" aria-label="Quantity">
+        <button type="button" class="btn step" data-step="1" aria-label="Plus">+</button>
+      </div>
+      <div class="row">
+        <button type="button" class="btn" id="q-cancel">Cancel</button>
+        <button type="submit" class="btn primary" id="q-save">Save</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Confirm dialog -->
+  <div id="confirm" class="sheet" hidden>
+    <div class="sheet-card">
+      <p id="confirm-text"></p>
+      <div class="row">
+        <button type="button" class="btn" id="confirm-no">Cancel</button>
+        <button type="button" class="btn danger" id="confirm-yes">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+</body>
+</html>

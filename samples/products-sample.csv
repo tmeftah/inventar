@@ -1,0 +1,61 @@
+﻿Artikelnummer;Bezeichnung;EAN;Preis;Einheit;Bestand;Lieferant;Warengruppe
+BEF-0010;Schraube M4x20 verzinkt;4004477127822;0,08;Stk;5;Würth;Befestigung
+BEF-0020;Schraube M5x30 verzinkt;4005239384996;0,11;Stk;100;Würth;Befestigung
+BEF-0030;Schraube M6x40 Edelstahl;4001518471562|4011777778685;0,24;Stk;500;Würth;Befestigung
+BEF-0040;Mutter M4 verzinkt;4006753989223;0,03;Stk;2;Würth;Befestigung
+BEF-0050;Mutter M6 Edelstahl;4004926554865;0,07;Stk;75;Würth;Befestigung
+BEF-0060;Unterlegscheibe 6,4 mm;4001622758696;0,02;Stk;1000;Würth;Befestigung
+BEF-0070;Dübel 6 mm Nylon;4006448549732;0,05;Stk;8;Fischer;Befestigung
+BEF-0080;Dübel 8 mm Nylon;4001402606629;0,07;Stk;2;Fischer;Befestigung
+BEF-0090;Holzschraube 4x40 Senkkopf;4005656235109;0,06;Stk;25;Spax;Befestigung
+BEF-0100;Gewindestange M8 1 m;;2,35;Stk;8;Würth;Befestigung
+ELE-0010;Kabel NYM-J 3x1,5 mm²;4001974023589;0,89;m;133,1;Lapp;Elektro
+ELE-0020;Kabel NYM-J 5x2,5 mm²;4009878257079;2,15;m;45,9;Lapp;Elektro
+ELE-0030;Steckdose Unterputz weiß;4003397010146;4,90;Stk;100;Gira;Elektro
+ELE-0040;Lichtschalter Unterputz weiß;4007737012937;5,60;Stk;75;Gira;Elektro
+ELE-0050;Abzweigdose AP 85x85;4001664238682;1,75;Stk;75;Spelsberg;Elektro
+ELE-0060;Wago Klemme 3-fach;4007287203175;0,32;Stk;25;Wago;Elektro
+ELE-0070;Wago Klemme 5-fach;4001532461198;0,45;Stk;8;Wago;Elektro
+ELE-0080;LED Leuchtmittel E27 9W;4001500177724;3,20;Stk;50;Osram;Elektro
+ELE-0090;Kabelbinder 200 mm (100er);4002429953710;2,80;Pck;12;Hellermann;Elektro
+ELE-0100;Isolierband schwarz 10 m;4005500471202;1,10;Rolle;5;3M;Elektro
+SAN-0010;Kupferrohr 15 mm;4006805570515;6,40;m;175,6;Wieland;Sanitär
+SAN-0020;Kupferrohr 22 mm;4007015716700;9,85;m;207,8;Wieland;Sanitär
+SAN-0030;Pressfitting Bogen 15 mm;4002106552243;3,95;Stk;75;Viega;Sanitär
+SAN-0040;Pressfitting T-Stück 22 mm;4007133260420;7,30;Stk;100;Viega;Sanitär
+SAN-0050;"Kugelhahn ½""";4003017249772;8,90;Stk;20;Schell;Sanitär
+SAN-0060;"Siphon Waschtisch 1¼""";4002046152848;11,50;Stk;50;Viega;Sanitär
+SAN-0070;Silikon sanitär weiß 310 ml;4008646231129;6,75;Kart;2;Ottoseal;Sanitär
+SAN-0080;Teflonband 12 m;4007059858404;0,95;Rolle;0;Würth;Sanitär
+SAN-0090;Hanf 100 g;4007646564923;2,40;Pck;8;Würth;Sanitär
+SAN-0100;"Flexschlauch ⅜"" 50 cm";4006330210016;4,60;Stk;100;Schell;Sanitär
+FAR-0010;Wandfarbe weiß 10 l;4006709302649;54,90;Eimer;25;Caparol;Farben
+FAR-0020;Tiefgrund 5 l;4009345430462;18,50;Kan;20;Caparol;Farben
+FAR-0030;Abdeckfolie 4x5 m;4005999361961;1,95;Stk;75;Storch;Farben
+FAR-0040;Malerkrepp 30 mm;4005866030204;2,60;Rolle;20;Tesa;Farben
+FAR-0050;Farbroller 25 cm;4004218723634;7,40;Stk;8;Storch;Farben
+FAR-0060;Pinsel Flach 50 mm;4009529584738;3,10;Stk;5;Storch;Farben
+FAR-0070;Spachtelmasse 5 kg;;9,90;Sack;200;Knauf;Farben
+FAR-0080;Schleifpapier K120 (10er);4003620966387;4,50;Pck;2;Bosch;Farben
+FAR-0090;Acryl weiß 310 ml;4007167827637;3,25;Kart;12;Ottoseal;Farben
+FAR-0100;Bauschaum 750 ml;4006639254483;7,95;Dose;40;Soudal;Farben
+WZG-0010;Bohrer HSS 6 mm;4004688042112;2,90;Stk;150;Bosch;Werkzeug
+WZG-0020;Bohrer Stein 8 mm;4005819320468;3,40;Stk;12;Bosch;Werkzeug
+WZG-0030;Bit-Set PH/PZ 32-tlg.;4007538647673;24,90;Set;2;Wera;Werkzeug
+WZG-0040;Cuttermesser 18 mm;4002267721649;6,50;Stk;50;Stanley;Werkzeug
+WZG-0050;Ersatzklingen 18 mm (10er);4005489559625;3,80;Pck;5;Stanley;Werkzeug
+WZG-0060;Zollstock 2 m;4009129738876;9,95;Stk;20;Stabila;Werkzeug
+WZG-0070;Wasserwaage 60 cm;4002631921491;22,50;Stk;1000;Stabila;Werkzeug
+ASS-0010;Arbeitshandschuhe Gr. 9;4006250201286;3,90;Paar;25;Uvex;Arbeitsschutz
+ASS-0020;Schutzbrille klar;4001420984693;5,40;Stk;100;Uvex;Arbeitsschutz
+ASS-0030;Gehörschutzstöpsel (50 Paar);4001833443534;11,90;Pck;200;3M;Arbeitsschutz
+ASS-0040;FFP2 Maske (20er);4006992292788;14,50;Pck;75;3M;Arbeitsschutz
+ASS-0050;Sicherheitsschuh S3 Gr. 43;4009472834157;79,00;Paar;1000;Elten;Arbeitsschutz
+ASS-0060;Warnweste gelb;4009787002104;4,20;Stk;20;Uvex;Arbeitsschutz
+TRO-0010;Gipskartonplatte 12,5 mm;4004652036000;8,75;Stk;150;Knauf;Trockenbau
+TRO-0020;CW-Profil 50 mm 2,6 m;4004760011821;3,60;Stk;75;Knauf;Trockenbau
+TRO-0030;UW-Profil 50 mm 4 m;4006333004988;4,30;Stk;75;Knauf;Trockenbau
+TRO-0040;Schnellbauschraube 3,5x25 (1000);4009556562471;12,40;Pck;40;Knauf;Trockenbau
+TRO-0050;Fugenband 25 m;4001738336528;3,15;Rolle;500;Knauf;Trockenbau
+TRO-0060;Mineralwolle 50 mm;;4,95;m²;147,5;Isover;Trockenbau
+TRO-0070;Ständerwerk Dichtband 50 mm;4008131280069;6,80;Rolle;2;Knauf;Trockenbau

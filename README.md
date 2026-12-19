@@ -1,0 +1,141 @@
+# Inventar
+
+Stock-taking app: counters scan or search products on their phone and enter quantities; the admin consolidates, cleans up and exports the results on a PC.
+
+- **Phone app** (`/`): access code → name → area → scan or search → quantity. Works on Android 12+ in Chrome, can be installed to the home screen, and keeps working offline. Entries are queued on the phone and sent automatically.
+- **Admin** (`/admin`): Excel-like grid of every entry, grouping by product / area / counter, duplicate highlighting, inline editing, combining and deleting (with restore), a consolidated summary against expected stock, and Excel/CSV export.
+- **Stack:** Node 22 + Fastify + SQLite (better-sqlite3, WAL) in a single container behind Traefik. No front-end framework and no build step.
+
+## Quick start
+
+```bash
+make setup        # creates .env with a random admin password + phone PIN (printed once)
+make dev          # Docker, https://localhost:3000 (phone app) and https://localhost:3000/admin
+# or without Docker (Node 22):
+make install && make dev-local
+```
+
+`make help` lists all targets.
+
+### Testing on a real phone during development
+
+Browsers only allow the camera on HTTPS (or `localhost`), so `make dev` and `make dev-local` serve HTTPS. On the first run, `make` creates in `data/certs/`:
+
+- `dev-ca.crt`: a local certificate authority (CA) that stays the same;
+- `dev.crt`: a server certificate for `localhost` and your LAN IP, signed by that CA. It is renewed automatically when your LAN IP changes.
+
+**Camera only:** on a phone on the same Wi-Fi, open `https://<your-ip>:3000`, then tap *Advanced → Proceed*.
+
+**Camera and offline mode:** Chrome only runs the service worker, which opens the app and sends entries without network, when it fully trusts the certificate. "Proceed" is not enough for that. Install the CA once on each test phone:
+
+1. Open `https://<your-ip>:3000/dev-ca.crt` on the phone (tap *Proceed* this one time) and download the file.
+2. Android: *Settings → Security → More security settings → Encryption & credentials → Install a certificate → CA certificate*, then choose `inventar-dev-ca.crt`. (The menu path varies by manufacturer: search the settings for "CA certificate".)
+3. Reopen `https://<your-ip>:3000`. There is no warning now.
+
+The CA's key never leaves `data/certs/` (git-ignored). Only install it on your own test phones, and remove it under *Trusted credentials → User* when you no longer need it. Production does not need any of this, because Traefik serves a real certificate.
+
+For plain HTTP use `make dev-http` / `make dev-local-http`. The camera then only works on `localhost`.
+
+### Offline mode (phone app)
+
+Counters can keep working without network once the phone has opened the app online one time (after the access code, name and area are entered):
+
+- The app opens from the phone's cache. The product list and the areas are stored on the phone, so search and scanning work offline. The fallback scanner for phones without a built-in barcode detector is downloaded up front.
+- Every entry is saved on the phone first. The header shows `⚠ offline · N` while entries are waiting.
+- As soon as the server is reachable again, the entries are sent automatically: right away if the app is open, otherwise in the background through Chrome's background sync, even if the app was closed. Sending twice is harmless, because each entry has a unique id.
+- Entries deleted on the phone while offline are also deleted on the server once the phone is back online.
+- The app asks the browser for persistent storage, so Chrome does not clear unsent entries when the phone runs low on space.
+
+## Production (VPS with Traefik)
+
+1. Edit `.env`: set `DOMAIN`, `TRAEFIK_NETWORK` (the external Docker network Traefik is attached to), `TRAEFIK_ENTRYPOINT` and `TRAEFIK_CERTRESOLVER` to match your Traefik setup.
+2. Point the domain's DNS at the VPS.
+3. `make prod`
+
+The container publishes no port: Traefik routes `Host(DOMAIN)` to port 3000 and terminates TLS. HTTP→HTTPS redirection is left to your Traefik entrypoint configuration. To run several instances on one VPS, give each its own folder and its own `APP_NAME` + `DOMAIN`.
+
+| Command | What it does |
+|---|---|
+| `make prod` | build and start (detached) |
+| `make logs` / `make ps` | logs / status |
+| `make update` | `git pull`, then rebuild and restart |
+| `make backup` | write a database copy to `data/backups/manual-*.db` |
+| `make restore FILE=data/backups/x.db` | restore a backup (saves the current DB first) |
+| `make down` | stop |
+
+All data is in `./data` (`inventar.db` plus `backups/`). The app also writes an automatic backup every 24 h (`BACKUP_INTERVAL_HOURS`, keeping `BACKUP_KEEP`). Admin → Settings → *Download backup* gives you a copy on your PC.
+
+## Workflow
+
+1. **Admin → Products → Import CSV.** Columns are detected automatically (code, designation, barcode, price, unit, expected stock) and can be re-mapped before importing. The file may use `;`, `,` or tab as separator, in UTF-8 or Windows-1252 (Excel default).
+   - Products are matched by **code**: re-importing updates existing products and adds new ones. A column mapped to “—” keeps its current values.
+   - Several barcodes per product: separate them with `|`.
+   - Other columns are kept as extra info.
+   - If Excel has turned barcodes into `4.00638E+12`, the preview warns you: format the column as *Text* and export again.
+2. **Admin → Areas:** add the areas, one per line.
+3. **Admin → Settings:** set the counter access code and share the phone URL.
+4. **Counters** open the URL in Chrome, enter the code, their name and their area, then scan or search. They can:
+   - count the same product as many times as needed;
+   - count unknown barcodes (the admin can assign them to a product later);
+   - delete their own entries from the “last entries” list.
+
+   Bluetooth/USB barcode scanners that type like a keyboard also work in the search field (barcode + Enter).
+5. **Admin → Counts:**
+   - Click rows to select them (Shift+click selects a range) and double-click a cell to edit counter, area, product code, quantity or note.
+   - Rows are highlighted when the same product was counted more than once in one area (yellow), when the same counter entered the same quantity twice, which is likely a double scan (orange), and for unknown barcodes (red).
+   - *Combine selected* merges entries of one product into a single entry. *Delete* removes entries. Originals are kept and can be restored with *Show deleted*.
+6. **Admin → Summary:** totals per product (with expected stock and the difference), per product and area, per area, or per counter. *Export Excel* writes all these views plus the raw entries into one workbook.
+7. **Next inventory:** Settings → *Start a new inventory* deletes all counts (after an automatic backup). Products and areas stay.
+
+## Sample data and barcode labels
+
+- `samples/products-sample.csv`: 60 products (German Excel format: `;`, comma decimals, UTF-8) with valid EAN-13 barcodes. It includes one product with two barcodes and three products without a barcode.
+- `samples/areas-sample.txt`: 10 areas to paste into Admin → Areas.
+- `samples/barcodes.html`: printable A4 labels for these products. Print at 100 % scale, or scan straight from the screen.
+
+Create labels for any product CSV with `make barcodes CSV=my-products.csv OUT=labels.html`.
+- Valid EAN-13/EAN-8 codes are printed as EAN, other codes as Code 128.
+- Products without a barcode get a Code 128 of their article code; scanning it finds the product because the app also matches article codes.
+
+## Search
+
+Phone and admin use the same search rules:
+- Type at least **2 characters** (on the phone).
+- Several words must all match, e.g. `kabel 2,5`.
+- `*` is a wildcard: `r*du*` matches a word that starts with **r** followed by **du** (Reduzierstück, Rohr reduziert). A leading `*` matches anywhere: `*du*` also finds Dübel.
+- A wildcard never runs from one field into another (code, name, barcode).
+- Barcode + Enter in the search field opens the product directly (also works with keyboard-style hand scanners).
+
+## What is stored per entry
+
+Product, scanned barcode, area, counter name, quantity (decimals allowed), note, device id, phone time (`counted_at`), server receive time, and the admin's edit/delete/merge state.
+
+## Performance notes (entry-level phones)
+
+- The phone app is about 30 KB of plain JS/CSS. The product list is downloaded once (brotli-compressed, ETag), stored in IndexedDB and searched in memory. It is only downloaded again after the admin changes products.
+- Measured with 50,000 products and the CPU throttled 6× in Chrome: about 0.8 s from cold start to ready, about 20 ms per search, and a 37 MB JS heap.
+- Scanning uses Chrome's native `BarcodeDetector` (ML Kit on Android). Only phones without it, such as those without Google Play services, load the ~1 MB ZXing WebAssembly fallback. This is served by the app itself, not a CDN, and it decodes a downscaled centre band of each frame.
+- The camera runs at 720p, stops when the app goes to the background, and keeps the screen awake while scanning.
+
+## Project layout
+
+```
+server/            Fastify app
+  index.js         HTTP server, static files, security headers, auto-backup
+  db.js            SQLite schema + migrations (append-only list)
+  auth.js          PIN / admin password, signed tokens, rate limiting
+  csv.js           CSV decoding, parsing, column detection, number parsing
+  reports.js       summaries, Excel + CSV export
+  routes/counter.js  phone API (login, areas, products, sync)
+  routes/admin.js    admin API
+public/app/        phone PWA (index.html, app.js, app.css, sw.js)
+public/admin/      admin UI (Tabulator grids)
+scripts/backup.js  CLI backup
+```
+
+## Security
+
+- **Phones:** a shared access code (scrypt-hashed). Changing it signs out every phone, and their unsent entries are kept until they log in again.
+- **Admin:** password from `.env`, kept in an httpOnly, SameSite=Strict cookie (Secure in production).
+- **Brute-force protection:** 10 failed attempts per IP lock that IP out for 10 minutes.
+- **Hardening:** strict Content-Security-Policy and no third-party requests.

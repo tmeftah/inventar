@@ -1,0 +1,10 @@
+Lager A – Regal 1
+Lager A – Regal 2
+Lager A – Regal 3
+Lager B – Palettenplatz
+Lager B – Hochregal
+Verkauf – Theke
+Verkauf – Ausstellung
+Werkstatt
+Außenlager
+Fahrzeug 1

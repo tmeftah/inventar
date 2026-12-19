@@ -1,0 +1,164 @@
+import ExcelJS from 'exceljs';
+import { db } from './db.js';
+
+const LIVE = 'c.deleted_at IS NULL';
+
+const sql = {
+  product: `
+    SELECT p.id AS product_id, p.code, p.designation, p.barcode, p.unit, p.price, p.stock,
+           COALESCE(SUM(c.qty), 0) AS qty, COUNT(c.id) AS entries,
+           COUNT(DISTINCT c.area_id) AS areas, GROUP_CONCAT(DISTINCT a.name) AS area_names,
+           GROUP_CONCAT(DISTINCT c.counter) AS counters, p.active
+    FROM products p
+    LEFT JOIN counts c ON c.product_id = p.id AND ${LIVE}
+    LEFT JOIN areas a  ON a.id = c.area_id
+    GROUP BY p.id
+    HAVING entries > 0 OR @uncounted = 1
+    UNION ALL
+    SELECT NULL, '(unknown)', 'Unknown barcode', c.barcode, '', NULL, NULL,
+           SUM(c.qty), COUNT(c.id), COUNT(DISTINCT c.area_id), GROUP_CONCAT(DISTINCT a.name),
+           GROUP_CONCAT(DISTINCT c.counter), 1
+    FROM counts c LEFT JOIN areas a ON a.id = c.area_id
+    WHERE ${LIVE} AND c.product_id IS NULL
+    GROUP BY c.barcode
+    ORDER BY 2`,
+  product_area: `
+    SELECT a.name AS area, COALESCE(p.code, '(unknown)') AS code,
+           COALESCE(p.designation, 'Unknown barcode') AS designation,
+           COALESCE(p.barcode, c.barcode) AS barcode, p.unit, p.price,
+           SUM(c.qty) AS qty, COUNT(c.id) AS entries, GROUP_CONCAT(DISTINCT c.counter) AS counters
+    FROM counts c
+    LEFT JOIN products p ON p.id = c.product_id
+    LEFT JOIN areas a    ON a.id = c.area_id
+    WHERE ${LIVE}
+    GROUP BY c.area_id, COALESCE(c.product_id, 'b:' || c.barcode)
+    ORDER BY a.sort, a.name COLLATE NOCASE, 2`,
+  area: `
+    SELECT a.name AS area, a.code AS area_code, COUNT(c.id) AS entries,
+           COUNT(DISTINCT COALESCE(c.product_id, 'b:' || c.barcode)) AS products,
+           COALESCE(SUM(c.qty), 0) AS qty, COALESCE(SUM(c.qty * p.price), 0) AS value,
+           GROUP_CONCAT(DISTINCT c.counter) AS counters,
+           MIN(c.counted_at) AS first_at, MAX(c.counted_at) AS last_at
+    FROM areas a
+    LEFT JOIN counts c   ON c.area_id = a.id AND ${LIVE}
+    LEFT JOIN products p ON p.id = c.product_id
+    GROUP BY a.id
+    HAVING entries > 0 OR (@uncounted = 1 AND a.active = 1)
+    ORDER BY a.sort, a.name COLLATE NOCASE`,
+  counter: `
+    SELECT c.counter, COUNT(c.id) AS entries,
+           COUNT(DISTINCT COALESCE(c.product_id, 'b:' || c.barcode)) AS products,
+           SUM(c.qty) AS qty, COALESCE(SUM(c.qty * p.price), 0) AS value,
+           GROUP_CONCAT(DISTINCT a.name) AS area_names,
+           MIN(c.counted_at) AS first_at, MAX(c.counted_at) AS last_at
+    FROM counts c
+    LEFT JOIN products p ON p.id = c.product_id
+    LEFT JOIN areas a    ON a.id = c.area_id
+    WHERE ${LIVE}
+    GROUP BY c.counter
+    ORDER BY c.counter COLLATE NOCASE`,
+  counts: `
+    SELECT c.id, c.counted_at, c.counter, a.name AS area, COALESCE(p.code, '(unknown)') AS code,
+           p.designation, COALESCE(NULLIF(c.barcode, ''), p.barcode) AS barcode, c.qty, p.unit, p.price,
+           c.qty * p.price AS value, c.note
+    FROM counts c
+    LEFT JOIN products p ON p.id = c.product_id
+    LEFT JOIN areas a    ON a.id = c.area_id
+    WHERE ${LIVE}
+    ORDER BY c.counted_at`,
+};
+
+const stmts = Object.fromEntries(Object.entries(sql).map(([k, s]) => [k, db.prepare(s)]));
+
+const round = (n, d = 4) => (n === null || n === undefined ? null : Math.round(n * 10 ** d) / 10 ** d);
+
+export function summary(by, { uncounted = false } = {}) {
+  const stmt = stmts[by];
+  if (!stmt || by === 'counts') throw Object.assign(new Error('Unknown grouping'), { statusCode: 400 });
+  const needsParam = sql[by].includes('@uncounted');
+  const rows = needsParam ? stmt.all({ uncounted: uncounted ? 1 : 0 }) : stmt.all();
+  for (const r of rows) {
+    if ('price' in r) r.value = r.price === null ? null : round(r.qty * r.price, 2);
+    if ('stock' in r) r.diff = r.stock === null ? null : round(r.qty - r.stock);
+  }
+  return rows;
+}
+
+// Column definitions shared by the Excel and CSV exports.
+const COLUMNS = {
+  product: [
+    ['code', 'Code', 16], ['designation', 'Designation', 40], ['barcode', 'Barcode', 18], ['unit', 'Unit', 8],
+    ['qty', 'Counted', 11], ['stock', 'Expected', 11], ['diff', 'Difference', 11], ['price', 'Price', 10],
+    ['value', 'Value', 12], ['entries', 'Entries', 9], ['area_names', 'Areas', 30], ['counters', 'Counters', 25],
+  ],
+  product_area: [
+    ['area', 'Area', 20], ['code', 'Code', 16], ['designation', 'Designation', 40], ['barcode', 'Barcode', 18],
+    ['unit', 'Unit', 8], ['qty', 'Counted', 11], ['price', 'Price', 10], ['value', 'Value', 12],
+    ['entries', 'Entries', 9], ['counters', 'Counters', 25],
+  ],
+  area: [
+    ['area', 'Area', 24], ['area_code', 'Area code', 12], ['entries', 'Entries', 9], ['products', 'Products', 10],
+    ['qty', 'Total qty', 12], ['value', 'Value', 12], ['counters', 'Counters', 30],
+    ['first_at', 'First count', 20], ['last_at', 'Last count', 20],
+  ],
+  counter: [
+    ['counter', 'Counter', 24], ['entries', 'Entries', 9], ['products', 'Products', 10], ['qty', 'Total qty', 12],
+    ['value', 'Value', 12], ['area_names', 'Areas', 30], ['first_at', 'First count', 20], ['last_at', 'Last count', 20],
+  ],
+  counts: [
+    ['id', '#', 8], ['counted_at', 'Date', 20], ['counter', 'Counter', 18], ['area', 'Area', 18], ['code', 'Code', 16],
+    ['designation', 'Designation', 40], ['barcode', 'Barcode', 18], ['qty', 'Qty', 10], ['unit', 'Unit', 8],
+    ['price', 'Price', 10], ['value', 'Value', 12], ['note', 'Note', 30],
+  ],
+};
+
+const SHEETS = [
+  ['product', 'By product'],
+  ['product_area', 'By product & area'],
+  ['area', 'By area'],
+  ['counter', 'By counter'],
+  ['counts', 'All entries'],
+];
+
+const DATES = new Set(['counted_at', 'first_at', 'last_at']);
+
+export async function buildWorkbook() {
+  const wb = new ExcelJS.Workbook();
+  wb.created = new Date();
+  for (const [key, title] of SHEETS) {
+    const rows = key === 'counts' ? stmts.counts.all() : summary(key, { uncounted: key === 'product' });
+    const ws = wb.addWorksheet(title, { views: [{ state: 'frozen', ySplit: 1 }] });
+    ws.columns = COLUMNS[key].map(([k, header, width]) => ({
+      key: k,
+      header,
+      width,
+      style: k === 'price' || k === 'value' ? { numFmt: '#,##0.00' } : DATES.has(k) ? { numFmt: 'yyyy-mm-dd hh:mm' } : {},
+    }));
+    for (const r of rows) {
+      const out = {};
+      for (const [k] of COLUMNS[key]) {
+        const v = r[k];
+        out[k] = DATES.has(k) && v ? new Date(v) : k === 'barcode' && v ? String(v).replace(/\|/g, ', ') : v;
+      }
+      ws.addRow(out);
+    }
+    ws.getRow(1).font = { bold: true };
+    ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8EEF5' } };
+    ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: COLUMNS[key].length } };
+  }
+  return wb.xlsx.writeBuffer();
+}
+
+/** Semicolon CSV with BOM: opens correctly in Excel with European locales and imports into most ERPs. */
+export function summaryCsv(by, opts) {
+  const cols = COLUMNS[by] ? COLUMNS[by] : COLUMNS.product;
+  const rows = by === 'counts' ? stmts.counts.all() : summary(by, opts);
+  const esc = (v) => {
+    if (v === null || v === undefined) return '';
+    const s = typeof v === 'number' ? String(v).replace('.', ',') : String(v);
+    return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = [cols.map(([, h]) => h).join(';')];
+  for (const r of rows) lines.push(cols.map(([k]) => esc(r[k])).join(';'));
+  return '﻿' + lines.join('\r\n') + '\r\n';
+}

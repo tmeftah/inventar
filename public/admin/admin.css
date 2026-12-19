@@ -1,0 +1,95 @@
+*, *::before, *::after { box-sizing: border-box; }
+:root {
+  --blue: #1f4e79; --red: #c62828; --green: #1e7d32; --line: #d6dde6; --bg: #f3f5f8; --muted: #66707c;
+  --dup: #fff3cd; --exact: #ffd8a8; --unk: #fde2e2;
+}
+html, body { margin: 0; height: 100%; }
+body { font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: #1b2430; }
+[hidden] { display: none !important; }
+h1 { margin: 0 0 1rem; font-size: 1.4rem; }
+h3 { margin: 0 0 .6rem; }
+.muted { color: var(--muted); }
+.error { color: var(--red); min-height: 1.2em; margin: .4rem 0 0; }
+
+input, select, textarea { font: inherit; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+textarea { width: 100%; resize: vertical; }
+input:focus, select:focus, textarea:focus { outline: 2px solid #9ec1e6; border-color: var(--blue); }
+label { display: flex; flex-direction: column; gap: .25rem; font-weight: 600; }
+label.check { flex-direction: row; align-items: center; gap: .35rem; font-weight: 400; white-space: nowrap; }
+.toolbar label:not(.check):not(.file) { flex-direction: row; align-items: center; gap: .4rem; font-weight: 400; }
+
+.btn {
+  font: inherit; font-weight: 600; display: inline-flex; align-items: center; gap: .3rem; text-decoration: none;
+  border: 1px solid var(--line); background: #fff; color: #1b2430; border-radius: 6px; padding: .5rem .9rem; cursor: pointer;
+}
+.btn:hover { background: #eef2f7; }
+.btn.small { padding: .35rem .7rem; }
+.btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+.btn.primary:hover { background: #163a5c; }
+.btn.danger { background: var(--red); border-color: var(--red); color: #fff; }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.file { position: relative; overflow: hidden; }
+.btn.file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+.login { height: 100%; display: flex; align-items: center; justify-content: center; }
+.card { background: #fff; padding: 2rem; border-radius: 10px; border: 1px solid var(--line); width: 340px; display: flex; flex-direction: column; gap: .8rem; }
+
+#app { display: flex; flex-direction: column; height: 100%; }
+.top { display: flex; align-items: center; gap: 1rem; background: var(--blue); color: #fff; padding: .5rem 1rem; }
+.brand { font-size: 1.1rem; }
+#tabs { display: flex; gap: .25rem; }
+#tabs button { font: inherit; color: #dce7f3; background: none; border: 0; padding: .5rem .9rem; border-radius: 6px; cursor: pointer; font-weight: 600; }
+#tabs button:hover { background: rgba(255,255,255,.1); }
+#tabs button.active { background: #fff; color: var(--blue); }
+.stats { margin-left: auto; font-size: .85rem; color: #dce7f3; }
+
+.tab { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: .6rem 1rem 1rem; gap: .5rem; }
+.toolbar { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.selbar { min-height: 32px; }
+.spacer { flex: 1; }
+.grid { flex: 1; min-height: 300px; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+.legend { display: inline-flex; align-items: center; gap: .35rem; font-size: .8rem; color: var(--muted); flex-wrap: wrap; }
+.sw { display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 1px solid #0002; margin-left: .5rem; }
+.sw.dup { background: var(--dup); } .sw.exact { background: var(--exact); } .sw.unk { background: var(--unk); }
+
+.panel { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 1rem; display: flex; flex-direction: column; gap: .6rem; }
+.split { display: flex; gap: 1rem; flex: 1; min-height: 0; }
+.split > .panel { width: 320px; align-self: flex-start; }
+.grow { flex: 1; display: flex; flex-direction: column; min-height: 0; gap: .5rem; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 1rem; align-items: start; }
+.danger-zone { border-color: #f1b0b0; }
+.row { display: flex; gap: .5rem; }
+
+#import { flex: none; }
+#import p { margin: 0; }
+.mapping { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .6rem; }
+.sample-wrap { overflow-x: auto; }
+table.sample { border-collapse: collapse; font-size: .85rem; }
+table.sample th, table.sample td { border: 1px solid var(--line); padding: .25rem .5rem; white-space: nowrap; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+table.sample th { background: #eef2f7; }
+table.sample th.mapped { background: #d4e6f7; }
+.warn { background: #fff3cd; border: 1px solid #f0d58a; padding: .5rem .75rem; border-radius: 6px; margin-bottom: .4rem; }
+
+dialog { border: 0; border-radius: 10px; padding: 1.25rem; width: 420px; max-width: 95vw; box-shadow: 0 10px 40px #0004; }
+dialog form { display: flex; flex-direction: column; gap: .7rem; }
+dialog::backdrop { background: #0005; }
+
+.toast { position: fixed; right: 1rem; bottom: 1rem; background: #263238; color: #fff; padding: .7rem 1rem; border-radius: 8px; z-index: 100; max-width: 480px; font-weight: 600; }
+.toast.bad { background: var(--red); }
+.toast.good { background: var(--green); }
+
+/* Grid row states */
+.tabulator-row.r-dup { background: var(--dup) !important; }
+.tabulator-row.r-exact { background: var(--exact) !important; }
+.tabulator-row.r-unk { background: var(--unk) !important; }
+.tabulator-row.r-deleted { color: #999; text-decoration: line-through; }
+.tabulator-row.tabulator-selected { background: #b9d7f5 !important; }
+.tabulator .tabulator-cell.editable { cursor: text; }
+.tabulator .tabulator-cell.editable:hover { box-shadow: inset 0 0 0 1px #9ec1e6; }
+.tabulator-row .tabulator-cell.neg { color: var(--red); font-weight: 600; }
+.tabulator-row .tabulator-cell.pos { color: var(--green); font-weight: 600; }
+.tabulator-group span.gsum { color: var(--blue); margin-left: .75rem; font-weight: 600; }
+.tabulator-group span.gdup { color: #b26a00; margin-left: .5rem; }
+.badge { display: inline-block; padding: 0 .4rem; border-radius: 4px; font-size: .75rem; font-weight: 700; background: #ffe0b2; color: #8a4b00; }
+.badge.edit { background: #e3f2fd; color: #0d47a1; }
+.badge.del { background: #eee; color: #555; }
