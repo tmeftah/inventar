@@ -5,7 +5,21 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('fr-FR', { maximumFractionDigits: 3 }));
 const money = (v) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+/** Unit prices: always 3 decimals. */
+const price3 = (v) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('fr-FR', { minimumFractionDigits: 3, maximumFractionDigits: 3 }));
+const icon = (name) => `<svg><use href="#i-${name}"/></svg>`;
+// A stable colour per counter name, for the little avatars.
+const HUES = [243, 262, 189, 160, 25, 330, 205, 280];
+function avatar(name) {
+  const n = String(name || '?');
+  let h = 0;
+  for (const ch of n) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const hue = HUES[h % HUES.length];
+  const ini = n.trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+  return `<span class="who"><span class="av" style="background:linear-gradient(135deg,hsl(${hue} 75% 62%),hsl(${(hue + 30) % 360} 70% 50%))">${esc(ini)}</span>${esc(n)}</span>`;
+}
 const dt = (v) => (v ? new Date(v).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '');
+const dtShort = (v) => (v ? new Date(v).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
 const parseNum = (v) => {
   let s = String(v ?? '').trim().replace(/\s/g, '');
   if (s === '') return NaN;
@@ -57,6 +71,40 @@ async function api(path, { method, json, body, headers } = {}) {
 
 const fail = (e) => toast(e.message || String(e), 'bad');
 
+/** Styled replacement for confirm(): resolves true when confirmed. */
+function ask(text, okLabel = 'Confirmer', title = 'Confirmer') {
+  return new Promise((resolve) => {
+    const d = $('d-confirm');
+    $('cf-title').textContent = title;
+    $('cf-text').textContent = text;
+    $('cf-ok').textContent = okLabel;
+    d.returnValue = '';
+    d.onclose = () => resolve(d.returnValue === 'ok');
+    d.showModal();
+  });
+}
+
+/** Animated number: counts from the value shown to the new one. */
+function tween(el, to, fmt = num) {
+  const from = Number(el.dataset.v || 0);
+  el.dataset.v = to;
+  if (from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = fmt(to); return; }
+  const t0 = performance.now();
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / 700);
+    const e = 1 - Math.pow(1 - k, 3);
+    el.textContent = fmt(from + (to - from) * e);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function spinOnce(btn) {
+  btn.classList.remove('spin');
+  void btn.offsetWidth;
+  btn.classList.add('spin');
+}
+
 // ------------------------------------------------------------------- state
 const S = { areas: [], products: [], counts: [], tab: 'counts', editing: false, loaded: {} };
 const tables = {};
@@ -85,14 +133,19 @@ async function start() {
   $('login').hidden = true;
   $('app').hidden = false;
   $('app-url').href = $('app-url').textContent = location.origin + '/';
+  $('today').textContent = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
   await loadAreas();
   await ensureTable('counts', buildCountsTable);
   await loadCounts();
   loadStats();
 }
 
+const TITLES = { counts: 'Comptages', summary: 'Synthèse', products: 'Articles', areas: 'Zones', settings: 'Paramètres' };
+
 function switchTab(tab) {
   S.tab = tab;
+  $('page-title').textContent = TITLES[tab];
+  $('kpis').hidden = !(tab === 'counts' || tab === 'summary');
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   document.querySelectorAll('.tab').forEach((s) => (s.hidden = s.id !== 'tab-' + tab));
   if (tab === 'counts') { tables.counts && tables.counts.redraw(); loadCounts(true); }
@@ -105,13 +158,36 @@ function switchTab(tab) {
 async function loadStats() {
   try {
     const s = await api('/api/admin/stats');
-    $('stats').textContent =
-      `${num(s.products)} ${pl(s.products, 'article', 'articles')} · ${num(s.areas)} ${pl(s.areas, 'zone', 'zones')} · ` +
-      `${num(s.counts)} ${pl(s.counts, 'saisie', 'saisies')} · ${num(s.counted_products)} ${pl(s.counted_products, 'article compté', 'articles comptés')} · ` +
-      `${num(s.counters)} ${pl(s.counters, 'compteur', 'compteurs')}` +
-      (s.unknown ? ` · ${num(s.unknown)} ${pl(s.unknown, 'inconnu', 'inconnus')}` : '') +
-      (s.last_sync ? ` · dernière synchro ${dt(s.last_sync)}` : '');
+    const cover = s.products ? Math.min(100, (s.counted_products / s.products) * 100) : 0;
+    tween($('k-cover'), cover, (v) => (v < 10 && v > 0 ? v.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) : Math.round(v)));
+    $('k-ring').style.strokeDashoffset = String(113.1 * (1 - cover / 100));
+    $('k-cover-sub').textContent = `${num(s.counted_products)} / ${num(s.products)} articles`;
+    tween($('k-counts'), s.counts);
+    tween($('k-value'), s.value || 0, money);
+    tween($('k-counters'), s.counters);
+    $('k-areas').textContent = `${num(s.areas)} ${pl(s.areas, 'zone', 'zones')}`;
+    tween($('k-unknown'), s.unknown);
+    $('k-alert').classList.toggle('hot', s.unknown > 0);
+    // "Live" when a phone sent something in the last 10 minutes.
+    const recent = s.last_sync && Date.now() - new Date(s.last_sync).getTime() < 10 * 60 * 1000;
+    $('stats').classList.toggle('idle', !recent);
+    $('stats').querySelector('span').textContent = s.last_sync ? 'Synchro ' + dt(s.last_sync) : 'Aucune synchro';
   } catch {}
+}
+
+/** Entries per hour over the last 12 hours, from the loaded counts. */
+function renderSpark() {
+  const now = Date.now();
+  const bins = new Array(12).fill(0);
+  for (const r of S.counts) {
+    if (r.deleted_at) continue;
+    const h = Math.floor((now - new Date(r.counted_at).getTime()) / 3.6e6);
+    if (h >= 0 && h < 12) bins[11 - h]++;
+  }
+  const max = Math.max(1, ...bins);
+  $('k-spark').innerHTML = bins.map((b, i) => `<i class="${i === 11 ? 'now' : ''}" style="height:${Math.max(8, (b / max) * 100)}%" title="${b}"></i>`).join('');
+  const groups = new Set(S.counts.filter((r) => !r.deleted_at && r._dup > 1 && r.product_id).map((r) => productKey(r) + '|' + r.area_id)).size;
+  $('k-dups').textContent = groups ? `${groups} ${pl(groups, 'doublon', 'doublons')}` : '';
 }
 
 // ------------------------------------------------------------------ counts
@@ -166,45 +242,51 @@ async function buildCountsTable() {
     groupHeader,
     initialSort: [{ column: 'counted_at', dir: 'desc' }],
     rowFormatter: (row) => {
-      const d = row.getData();
       const el = row.getElement();
+      if (el.classList.contains('tabulator-calcs')) return; // totals row
+      const d = row.getData();
       el.classList.toggle('r-deleted', !!d.deleted_at);
       el.classList.toggle('r-unk', !d.product_id && !d.deleted_at);
       el.classList.toggle('r-exact', !!d._exact && !!d.product_id);
       el.classList.toggle('r-dup', d._dup > 1 && !d._exact && !!d.product_id);
     },
     columns: [
-      { title: '#', field: 'id', width: 70, sorter: 'number' },
-      { title: 'Date', field: 'counted_at', width: 135, formatter: (c) => dt(c.getValue()) },
-      { title: 'Compteur', field: 'counter', width: 130, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
       {
-        title: 'Zone', field: 'area', width: 150, headerFilter: 'input', cssClass: 'editable',
-        editor: 'list', editorParams: () => ({ values: areaNames(), autocomplete: true, listOnEmpty: true }),
-      },
-      { title: 'Code', field: 'code', width: 120, editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => esc(c.getValue() ?? '—') },
-      { title: 'Désignation', field: 'designation', minWidth: 180, headerFilter: 'input', formatter: (c) => esc(c.getValue() ?? (c.getData().product_id ? '' : 'Code-barres inconnu')) },
-      { title: 'Code-barres', field: '_barcode', width: 130, headerFilter: 'input' },
-      {
-        title: 'Qté', field: 'qty', width: 90, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable',
-        formatter: (c) => `<b>${num(c.getValue())}</b>`, bottomCalc: (vals, rows) => rows.filter((r) => !r.deleted_at).reduce((s, r) => s + r.qty, 0), bottomCalcFormatter: (c) => `<b>${num(c.getValue())}</b>`,
-      },
-      { title: 'Unité', field: 'unit', width: 82 },
-      { title: 'Prix', field: 'price', width: 85, hozAlign: 'right', sorter: 'number', formatter: (c) => money(c.getValue()) },
-      {
-        title: 'Valeur', field: '_value', width: 95, hozAlign: 'right', sorter: 'number', formatter: (c) => money(c.getValue()),
-        bottomCalc: (vals, rows) => rows.filter((r) => !r.deleted_at).reduce((s, r) => s + (r._value || 0), 0), bottomCalcFormatter: (c) => money(c.getValue()),
-      },
-      { title: 'Doubl.', field: '_dup', width: 88, hozAlign: 'center', sorter: 'number', formatter: (c) => (c.getValue() > 1 ? `<span class="badge">×${c.getValue()}</span>` : '') },
-      { title: 'Note', field: 'note', minWidth: 120, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
-      {
-        title: 'Statut', field: 'edited', width: 100, headerSort: false,
+        // The status (edited / deleted / merged) is shown next to the entry number.
+        title: '#', field: 'id', width: 78, sorter: 'number',
         formatter: (c) => {
           const d = c.getData();
-          if (d.merged_into) return `<span class="badge del">→ #${d.merged_into}</span>`;
-          if (d.deleted_at) return '<span class="badge del">supprimé</span>';
-          return d.edited ? '<span class="badge edit">modifié</span>' : '';
+          const tag = d.merged_into ? ` <span class="badge del" title="Regroupé dans #${d.merged_into}">→${d.merged_into}</span>`
+            : d.deleted_at ? ' <span class="badge del" title="Supprimé">✕</span>'
+            : d.edited ? ' <i class="ed" title="Modifié"></i>' : '';
+          return `<span class="idn">${d.id}</span>${tag}`;
         },
       },
+      { title: 'Date', field: 'counted_at', width: 112, formatter: (c) => dtShort(c.getValue()), tooltip: (e, c) => dt(c.getValue()) },
+      { title: 'Compteur', field: 'counter', width: 118, editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => avatar(c.getValue()) },
+      {
+        title: 'Zone', field: 'area', width: 132, headerFilter: 'input', cssClass: 'editable',
+        editor: 'list', editorParams: () => ({ values: areaNames(), autocomplete: true, listOnEmpty: true }),
+      },
+      { title: 'Code', field: 'code', width: 132, editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => (c.getValue() ? `<span class="code">${esc(c.getValue())}</span>` : '<span class="code unk">—</span>') },
+      { title: 'Désignation', field: 'designation', minWidth: 170, headerFilter: 'input', formatter: (c) => esc(c.getValue() ?? (c.getData().product_id ? '' : 'Code-barres inconnu')) },
+      { title: 'Code-barres', field: '_barcode', width: 140, headerFilter: 'input', formatter: (c) => `<span class="code">${esc(c.getValue())}</span>` },
+      {
+        // Quantity, unit and the duplicate count in one cell.
+        title: 'Qté', field: 'qty', width: 118, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable',
+        formatter: (c) => {
+          const d = c.getData();
+          return (d._dup > 1 ? `<span class="badge" title="${d._dup} saisies de cet article dans cette zone">×${d._dup}</span> ` : '') +
+            `<span class="qty">${num(c.getValue())}</span>${d.unit ? ` <span class="unit">${esc(d.unit)}</span>` : ''}`;
+        },
+        bottomCalc: (vals, rows) => rows.filter((r) => !r.deleted_at).reduce((s, r) => s + r.qty, 0), bottomCalcFormatter: (c) => `<b>${num(c.getValue())}</b>`,
+      },
+      { title: 'Prix', field: 'price', width: 92, hozAlign: 'right', sorter: 'number', formatter: (c) => price3(c.getValue()) },
+      {
+        title: 'Valeur', field: '_value', width: 100, hozAlign: 'right', sorter: 'number', formatter: (c) => money(c.getValue()),
+        bottomCalc: (vals, rows) => rows.filter((r) => !r.deleted_at).reduce((s, r) => s + (r._value || 0), 0), bottomCalcFormatter: (c) => `<b>${money(c.getValue())}</b>`,
+      },
+      { title: 'Note', field: 'note', minWidth: 110, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
     ],
   });
   t.on('rowSelectionChanged', updateSelection);
@@ -256,6 +338,7 @@ async function loadCounts(quiet) {
     await tables.counts.replaceData(S.counts);
     applyCountsFilter();
     updateSelection();
+    renderSpark();
   } catch (e) {
     if (!quiet) fail(e);
   }
@@ -301,9 +384,8 @@ function updateSelection() {
   const sel = selected();
   const live = sel.filter((r) => !r.deleted_at);
   const dead = sel.filter((r) => r.deleted_at);
-  $('c-sel').textContent = sel.length
-    ? `${sel.length} ${pl(sel.length, 'sélectionnée', 'sélectionnées')} · Σ qté ${num(live.reduce((s, r) => s + r.qty, 0))}`
-    : 'Aucune ligne sélectionnée (clic sur les lignes, Maj+clic pour une plage ; double-clic sur une cellule pour la modifier)';
+  $('selbar').hidden = sel.length === 0;
+  $('c-sel').innerHTML = `<b>${sel.length}</b> ${pl(sel.length, 'ligne', 'lignes')} · Σ <b>${num(live.reduce((s, r) => s + r.qty, 0))}</b>`;
   $('c-merge').disabled = live.length < 2 || dead.length > 0;
   $('c-delete').disabled = live.length === 0;
   $('c-restore').hidden = !$('c-deleted').checked;
@@ -341,7 +423,7 @@ function openMerge() {
 async function deleteSelected() {
   const sel = selected().filter((r) => !r.deleted_at);
   if (!sel.length) return;
-  if (!confirm(`Supprimer ${sel.length} ${pl(sel.length, 'saisie', 'saisies')} ? (Restauration possible via « Afficher les supprimés ».)`)) return;
+  if (!(await ask('Restauration possible via « Supprimés ».', 'Supprimer', `Supprimer ${sel.length} ${pl(sel.length, 'saisie', 'saisies')} ?`))) return;
   try {
     const r = await api('/api/admin/counts/delete', { json: { ids: sel.map((x) => x.id) } });
     toast(`${r.deleted} ${pl(r.deleted, 'supprimée', 'supprimées')}`, 'good');
@@ -354,7 +436,7 @@ async function restoreSelected() {
   const sel = selected().filter((r) => r.deleted_at);
   if (!sel.length) return;
   const merged = sel.filter((r) => r.merged_into);
-  if (merged.length && !confirm(`${merged.length} ${pl(merged.length, 'de ces saisies a été regroupée', 'de ces saisies ont été regroupées')} dans une autre saisie. Les restaurer peut compter en double, sauf si vous supprimez la saisie regroupée. Continuer ?`)) return;
+  if (merged.length && !(await ask(`${merged.length} ${pl(merged.length, 'saisie a été regroupée', 'saisies ont été regroupées')} : risque de double comptage si la saisie regroupée est conservée.`, 'Restaurer', 'Restaurer ?'))) return;
   try {
     const r = await api('/api/admin/counts/restore', { json: { ids: sel.map((x) => x.id) } });
     toast(`${r.restored} ${pl(r.restored, 'restaurée', 'restaurées')}`, 'good');
@@ -397,14 +479,14 @@ setInterval(() => {
 // ----------------------------------------------------------------- summary
 const SUMMARY_COLS = {
   product: () => [
-    { title: 'Code', field: 'code', width: 130 },
+    { title: 'Code', field: 'code', width: 130, formatter: (c) => `<span class="code">${esc(c.getValue() ?? '')}</span>` },
     { title: 'Désignation', field: 'designation', minWidth: 200 },
-    { title: 'Code-barres', field: 'barcode', width: 140 },
-    { title: 'Unité', field: 'unit', width: 82 },
+    { title: 'Code-barres', field: 'barcode', width: 140, formatter: (c) => `<span class="code">${esc(c.getValue() ?? '')}</span>` },
+    { title: 'Unité', field: 'unit', width: 92 },
     numCol('Compté', 'qty', true),
     numCol('Attendu', 'stock'),
     { ...numCol('Écart', 'diff'), formatter: (c) => { const v = c.getValue(); c.getElement().classList.toggle('neg', v < 0); c.getElement().classList.toggle('pos', v > 0); return v === null ? '' : (v > 0 ? '+' : '') + num(v); } },
-    moneyCol('Prix', 'price'),
+    priceCol('Prix', 'price'),
     moneyCol('Valeur', 'value', true),
     numCol('Saisies', 'entries', true),
     { title: 'Zones', field: 'area_names', minWidth: 140 },
@@ -415,9 +497,9 @@ const SUMMARY_COLS = {
     { title: 'Code', field: 'code', width: 130 },
     { title: 'Désignation', field: 'designation', minWidth: 200 },
     { title: 'Code-barres', field: 'barcode', width: 140 },
-    { title: 'Unité', field: 'unit', width: 82 },
+    { title: 'Unité', field: 'unit', width: 92 },
     numCol('Compté', 'qty', true),
-    moneyCol('Prix', 'price'),
+    priceCol('Prix', 'price'),
     moneyCol('Valeur', 'value', true),
     numCol('Saisies', 'entries', true),
     { title: 'Compteurs', field: 'counters', minWidth: 120 },
@@ -445,7 +527,10 @@ const SUMMARY_COLS = {
   ],
 };
 function numCol(title, field, sum) {
-  return { title, field, width: 115, hozAlign: 'right', sorter: 'number', formatter: (c) => num(c.getValue()), ...(sum ? { bottomCalc: 'sum', bottomCalcFormatter: (c) => `<b>${num(c.getValue())}</b>` } : {}) };
+  return { title, field, width: 108, hozAlign: 'right', sorter: 'number', formatter: (c) => num(c.getValue()), ...(sum ? { bottomCalc: 'sum', bottomCalcFormatter: (c) => `<b>${num(c.getValue())}</b>` } : {}) };
+}
+function priceCol(title, field) {
+  return { title, field, width: 105, hozAlign: 'right', sorter: 'number', formatter: (c) => price3(c.getValue()) };
 }
 function moneyCol(title, field, sum) {
   return { title, field, width: 105, hozAlign: 'right', sorter: 'number', formatter: (c) => money(c.getValue()), ...(sum ? { bottomCalc: 'sum', bottomCalcFormatter: (c) => `<b>${money(c.getValue())}</b>` } : {}) };
@@ -490,7 +575,7 @@ async function loadProducts() {
     applyProductsFilter();
     const inactive = S.products.filter((p) => !p.active).length;
     const active = S.products.length - inactive;
-    $('p-info').textContent = `${num(active)} ${pl(active, 'article actif', 'articles actifs')}` + (inactive ? `, ${num(inactive)} ${pl(inactive, 'inactif', 'inactifs')}` : '');
+    $('p-info').textContent = `${num(active)} ${pl(active, 'actif', 'actifs')}` + (inactive ? ` · ${num(inactive)} ${pl(inactive, 'inactif', 'inactifs')}` : '');
   } catch (e) { fail(e); }
 }
 
@@ -504,26 +589,26 @@ async function buildProductsTable() {
     editTriggerEvent: 'dblclick',
     rowFormatter: (row) => row.getElement().classList.toggle('r-deleted', !row.getData().active),
     columns: [
-      { title: 'Code', field: 'code', width: 140, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
+      { title: 'Code', field: 'code', width: 140, editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => `<span class="code">${esc(c.getValue())}</span>` },
       { title: 'Désignation', field: 'designation', minWidth: 220, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
-      { title: 'Code(s)-barres', field: 'barcode', width: 180, editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => esc((c.getValue() || '').replace(/\|/g, ' | ')) },
-      { title: 'Prix', field: 'price', width: 90, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => money(c.getValue()) },
-      { title: 'Unité', field: 'unit', width: 82, editor: 'input', cssClass: 'editable' },
+      { title: 'Code(s)-barres', field: 'barcode', width: 180, editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => `<span class="code">${esc((c.getValue() || '').replace(/\|/g, ' · '))}</span>` },
+      { title: 'Prix', field: 'price', width: 100, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => price3(c.getValue()) },
+      { title: 'Unité', field: 'unit', width: 92, editor: 'input', cssClass: 'editable' },
       { title: 'Attendu', field: 'stock', width: 110, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => num(c.getValue()) },
-      { title: 'Saisies', field: 'entries', width: 95, hozAlign: 'right', sorter: 'number' },
+      { title: 'Saisies', field: 'entries', width: 108, hozAlign: 'right', sorter: 'number' },
       {
         title: 'Infos compl.', field: 'extra', minWidth: 140, headerSort: false,
         formatter: (c) => { try { const o = JSON.parse(c.getValue() || 'null'); return o ? esc(Object.entries(o).map(([k, v]) => `${k}: ${v}`).join(' · ')) : ''; } catch { return ''; } },
       },
       {
-        title: 'Actif', field: 'active', width: 90, hozAlign: 'center', formatter: 'tickCross',
+        title: 'Actif', field: 'active', width: 92, hozAlign: 'center', formatter: (c) => `<span class="${c.getValue() ? 'dot-on' : 'dot-off'}" title="Cliquer pour basculer"></span>`,
         cellClick: (e, cell) => patchProduct(cell, { active: !cell.getValue() }),
       },
       {
-        title: '', width: 44, headerSort: false, hozAlign: 'center', formatter: () => '🗑',
+        title: '', width: 48, headerSort: false, hozAlign: 'center', formatter: () => `<span class="del-btn" title="Supprimer">${icon('trash')}</span>`,
         cellClick: async (e, cell) => {
           const p = cell.getRow().getData();
-          if (!confirm(`Supprimer l'article ${p.code} ?` + (p.entries ? ' Il a des comptages : il sera seulement désactivé.' : ''))) return;
+          if (!(await ask(p.entries ? 'Il a des comptages : il sera seulement désactivé.' : p.designation || '', 'Supprimer', `Supprimer ${p.code} ?`))) return;
           try {
             const r = await api(`/api/admin/products/${p.id}`, { method: 'DELETE' });
             toast(r.deactivated ? 'Article désactivé (il a des comptages)' : 'Article supprimé', 'good');
@@ -572,12 +657,12 @@ async function previewImport(file) {
   } catch (e) { $('p-file').value = ''; return fail(e); }
   const labels = { code: 'Code *', designation: 'Désignation', barcode: 'Code-barres', price: 'Prix', unit: 'Unité', stock: 'Stock attendu' };
   $('i-file').textContent = `« ${file.name} »`;
-  $('i-meta').textContent = `${num(preview.rowCount)} lignes · ${preview.headers.length} colonnes · encodage ${preview.encoding} · séparateur « ${preview.delimiter === '\t' ? 'TAB' : preview.delimiter} »`;
+  $('i-meta').textContent = `${num(preview.rowCount)} lignes · ${preview.headers.length} colonnes · ${preview.encoding} · « ${preview.delimiter === '\t' ? 'TAB' : preview.delimiter} »`;
   $('i-map').innerHTML = preview.fields
     .map((f) => `<label>${labels[f] || f}<select data-field="${f}"><option value="-1">—</option>${preview.headers.map((h, i) => `<option value="${i}" ${preview.mapping[f] === i ? 'selected' : ''}>${esc(h || `(colonne ${i + 1})`)}</option>`).join('')}</select></label>`)
     .join('');
   renderSample();
-  $('i-warn').innerHTML = preview.warnings.map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('');
+  $('i-warn').innerHTML = preview.warnings.map((w) => `<div class="warn">${esc(w)}</div>`).join('');
   $('import').hidden = false;
 }
 
@@ -598,7 +683,7 @@ async function runImport() {
   const mapping = currentMapping();
   if (mapping.code < 0) return toast('Choisissez la colonne qui contient le code article', 'bad');
   const deactivate = $('i-deactivate').checked;
-  if (deactivate && !confirm('Les articles absents de ce fichier seront désactivés. Continuer ?')) return;
+  if (deactivate && !(await ask('Les articles absents de ce fichier seront masqués sur les téléphones.', 'Importer', 'Désactiver les absents ?'))) return;
   $('i-go').disabled = true;
   try {
     const r = await api(`/api/admin/products/import?mapping=${encodeURIComponent(JSON.stringify(mapping))}${deactivate ? '&deactivate=1' : ''}`, {
@@ -657,16 +742,16 @@ async function buildAreasTable() {
     movableRows: false,
     rowFormatter: (row) => row.getElement().classList.toggle('r-deleted', !row.getData().active),
     columns: [
-      { title: 'Ordre', field: 'sort', width: 80, sorter: 'number', editor: 'number', cssClass: 'editable' },
+      { title: 'Ordre', field: 'sort', width: 96, sorter: 'number', editor: 'number', cssClass: 'editable' },
       { title: 'Nom', field: 'name', minWidth: 200, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
       { title: 'Code', field: 'code', width: 120, editor: 'input', cssClass: 'editable' },
-      { title: 'Saisies', field: 'entries', width: 90, hozAlign: 'right', sorter: 'number' },
-      { title: 'Active', field: 'active', width: 90, hozAlign: 'center', formatter: 'tickCross', cellClick: (e, cell) => patchArea(cell, { active: !cell.getValue() }) },
+      { title: 'Saisies', field: 'entries', width: 108, hozAlign: 'right', sorter: 'number' },
+      { title: 'Active', field: 'active', width: 100, hozAlign: 'center', formatter: (c) => `<span class="${c.getValue() ? 'dot-on' : 'dot-off'}" title="Cliquer pour basculer"></span>`, cellClick: (e, cell) => patchArea(cell, { active: !cell.getValue() }) },
       {
-        title: '', width: 44, headerSort: false, hozAlign: 'center', formatter: () => '🗑',
+        title: '', width: 48, headerSort: false, hozAlign: 'center', formatter: () => `<span class="del-btn" title="Supprimer">${icon('trash')}</span>`,
         cellClick: async (e, cell) => {
           const a = cell.getRow().getData();
-          if (!confirm(`Supprimer la zone « ${a.name} » ?` + (a.entries ? ' Elle a des comptages : elle sera seulement désactivée.' : ''))) return;
+          if (!(await ask(a.entries ? 'Elle a des comptages : elle sera seulement désactivée.' : '', 'Supprimer', `Supprimer « ${a.name} » ?`))) return;
           try {
             const r = await api(`/api/admin/areas/${a.id}`, { method: 'DELETE' });
             toast(r.deactivated ? 'Zone désactivée (elle a des comptages)' : 'Zone supprimée', 'good');
@@ -712,7 +797,13 @@ function bind() {
   $('c-dups').addEventListener('change', applyCountsFilter);
   $('c-unknown').addEventListener('change', applyCountsFilter);
   $('c-deleted').addEventListener('change', () => loadCounts());
-  $('c-refresh').addEventListener('click', () => { loadCounts(); loadStats(); });
+  $('c-refresh').addEventListener('click', (e) => { spinOnce(e.currentTarget); loadCounts(); loadStats(); });
+  $('c-clear').addEventListener('click', () => tables.counts.deselectRow());
+  $('k-alert').addEventListener('click', () => {
+    if (S.tab !== 'counts') switchTab('counts');
+    $('c-unknown').checked = !$('c-unknown').checked;
+    applyCountsFilter();
+  });
   $('c-add').addEventListener('click', openAdd);
   $('c-csv').addEventListener('click', () => tables.counts.download('csv', `comptages-vue-${new Date().toISOString().slice(0, 10)}.csv`, { delimiter: ';', bom: true }));
   $('c-merge').addEventListener('click', openMerge);
@@ -726,7 +817,14 @@ function bind() {
   // summary
   $('s-by').addEventListener('change', loadSummary);
   $('s-uncounted').addEventListener('change', loadSummary);
-  $('s-refresh').addEventListener('click', loadSummary);
+  $('s-refresh').addEventListener('click', (e) => { spinOnce(e.currentTarget); loadSummary(); });
+  $('s-seg').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-by]');
+    if (!b) return;
+    document.querySelectorAll('#s-seg button').forEach((x) => x.classList.toggle('active', x === b));
+    $('s-by').value = b.dataset.by;
+    loadSummary();
+  });
   let ss;
   $('s-search').addEventListener('input', () => { clearTimeout(ss); ss = setTimeout(applySummaryFilter, 200); });
 
@@ -741,6 +839,19 @@ function bind() {
   let ps;
   $('p-search').addEventListener('input', () => { clearTimeout(ps); ps = setTimeout(applyProductsFilter, 200); });
   $('p-inactive').addEventListener('change', applyProductsFilter);
+  // Drag a CSV file anywhere on the products tab to import it.
+  const tp = $('tab-products');
+  let dragDepth = 0;
+  tp.addEventListener('dragenter', (e) => { if ([...e.dataTransfer.types].includes('Files')) { dragDepth++; $('drop').hidden = false; } });
+  tp.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('drop').hidden = true; } });
+  tp.addEventListener('dragover', (e) => e.preventDefault());
+  tp.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    $('drop').hidden = true;
+    const f = e.dataTransfer.files[0];
+    if (f) previewImport(f);
+  });
 
   // areas
   $('a-add').addEventListener('click', async () => {
@@ -766,7 +877,7 @@ function bind() {
   $('f-reset').addEventListener('submit', async (e) => {
     e.preventDefault();
     if ($('reset-confirm').value.trim().toUpperCase() !== 'SUPPRIMER') return toast('Tapez SUPPRIMER pour confirmer', 'bad');
-    if (!confirm('Vraiment supprimer TOUS les comptages ?')) return;
+    if (!(await ask('Tous les comptages seront effacés. Une sauvegarde est écrite avant.', 'Tout effacer', 'Nouvel inventaire ?'))) return;
     try {
       const r = await api('/api/admin/reset-counts', { json: { confirm: 'SUPPRIMER' } });
       $('reset-confirm').value = '';

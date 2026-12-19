@@ -200,19 +200,21 @@ function indexProducts() {
 // Fields are joined with \u0001 so a "*" wildcard never runs from one field into the next.
 const SEP = '\u0001';
 
-/** A price padded to at least 2 decimals, never rounded: 12.5 -> "12.50", 9.405 -> "9.405". */
+const decimals = (n) => { const s = String(n); return s.includes('.') ? s.split('.')[1].length : 0; };
+
+/** A price with 3 decimals, never rounded: 12.5 -> "12.500", 9.4051 -> "9.4051". */
 function priceText(p) {
   const n = Number(p);
   if (!Number.isFinite(n)) return String(p);
-  const s = String(n);
-  const dec = s.includes('.') ? s.split('.')[1].length : 0;
-  return dec >= 2 ? s : n.toFixed(2);
+  return decimals(n) >= 3 ? String(n) : n.toFixed(3);
 }
 
-/** A price as it may be typed: 12.5 -> "12.5 12,5 12.50 12,50". */
+/** A price as it may be typed: 12.5 -> "12.5 12,5 12.50 12,50 12.500 12,500". */
 function priceForms(p) {
   if (p === null || p === undefined || p === '') return '';
+  const n = Number(p);
   const forms = new Set([String(p), priceText(p)]);
+  if (Number.isFinite(n) && decimals(n) <= 2) forms.add(n.toFixed(2));
   return [...forms].map((f) => f + ' ' + f.replace('.', ',')).join(' ');
 }
 

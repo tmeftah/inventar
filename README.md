@@ -36,6 +36,24 @@ The CA's key never leaves `data/certs/` (git-ignored). Only install it on your o
 
 For plain HTTP use `make dev-http` / `make dev-local-http`. The camera then only works on `localhost`.
 
+### Testing in the Android emulator
+
+```bash
+make dev-local-http     # or: make dev-http (Docker)
+make emulator           # in a second terminal
+```
+
+`make emulator` starts the emulator if none is running, forwards the emulator's `localhost:3000` to this PC (`adb reverse`) and opens `http://localhost:3000` in its Chrome. Browsers treat `localhost` as secure, so the camera and offline mode work without installing a certificate. Use the HTTP targets: with `make dev`, the emulator doesn't trust the dev certificate, so offline mode is off.
+
+Requirements:
+
+- Android SDK with the emulator and at least one virtual device (Android Studio → *Device Manager*). Use an Android 12+ (API 31+) image with Google Play, so Chrome is recent and can be updated.
+- Hardware virtualization: `/dev/kvm` must exist. If `grep -cE 'vmx|svm' /proc/cpuinfo` prints `0`, enable Intel VT-x / AMD SVM in the BIOS and reboot. The user who runs the emulator also needs to be in the `kvm` group.
+
+Options: `make emulator AVD=Small_Phone_API_29` picks the device, `CAMERA=webcam0` uses the PC's webcam as the back camera, `PORT=3001` changes the port.
+
+To scan barcodes, either use `CAMERA=webcam0` and hold a printed label (`make barcodes`) or a screen in front of the webcam, or keep the default virtual scene and load a barcode image on its wall under *Extended controls (⋯) → Camera → Virtual scene images*. In the emulator, hold Alt (Shift on some versions) and use the mouse/WASD keys to walk up to it. To test offline mode, turn off the emulator's network with `adb shell svc data disable && adb shell svc wifi disable`, then turn it back on with `enable`.
+
 ### Offline mode (phone app)
 
 Counters can keep working without network once the phone has opened the app online one time (after the access code, name and area are entered):

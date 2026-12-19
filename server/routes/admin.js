@@ -68,6 +68,8 @@ const q = {
       (SELECT COUNT(DISTINCT product_id) FROM counts WHERE deleted_at IS NULL AND product_id IS NOT NULL) AS counted_products,
       (SELECT COUNT(*) FROM counts WHERE deleted_at IS NULL AND product_id IS NULL) AS unknown,
       (SELECT COUNT(DISTINCT counter) FROM counts WHERE deleted_at IS NULL) AS counters,
+      (SELECT COALESCE(SUM(c.qty * p.price), 0) FROM counts c JOIN products p ON p.id = c.product_id
+        WHERE c.deleted_at IS NULL)                                       AS value,
       (SELECT MAX(received_at) FROM counts)                               AS last_sync`),
 };
 

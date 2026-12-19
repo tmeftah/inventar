@@ -132,7 +132,7 @@ export async function buildWorkbook() {
       key: k,
       header,
       width,
-      style: k === 'price' || k === 'value' ? { numFmt: '#,##0.00' } : DATES.has(k) ? { numFmt: 'dd/mm/yyyy hh:mm' } : {},
+      style: k === 'price' ? { numFmt: '#,##0.000' } : k === 'value' ? { numFmt: '#,##0.00' } : DATES.has(k) ? { numFmt: 'dd/mm/yyyy hh:mm' } : {},
     }));
     for (const r of rows) {
       const out = {};

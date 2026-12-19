@@ -12,7 +12,7 @@ PROD    := $(COMPOSE) -f docker-compose.prod.yml
 LAN_IP  := $(shell hostname -I 2>/dev/null | awk '{print $$1}')
 
 .PHONY: help setup install env-check data \
-        dev dev-https dev-http dev-local dev-local-https dev-local-http dev-down dev-logs cert \
+        dev dev-https dev-http dev-local dev-local-https dev-local-http dev-down dev-logs cert emulator \
         build prod up down restart logs ps shell update \
         backup restore barcodes clean
 
@@ -65,6 +65,9 @@ dev-down: ## Stop the dev containers
 
 dev-logs: ## Follow dev logs
 	$(DEV) logs -f
+
+emulator: ## Open the phone app in the Android emulator (run 'make dev-http' or 'make dev-local-http' first)
+	@scripts/emulator.sh
 
 cert: data ## Dev HTTPS certificates: local CA (install once on phones) + server cert for this LAN IP
 	@scripts/dev-cert.sh data/certs "$(LAN_IP)"

@@ -11,165 +11,265 @@
   <script src="/admin/admin.js" defer></script>
 </head>
 <body>
+  <!-- Icons (stroke, 24×24) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <linearGradient id="g-accent" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6366f1"/><stop offset="1" stop-color="#06b6d4"/></linearGradient>
+    </defs>
+    <symbol id="i-counts" viewBox="0 0 24 24"><path d="M3 5v3M3 11v3M3 17v3M7 5h14M7 12h14M7 19h9"/></symbol>
+    <symbol id="i-summary" viewBox="0 0 24 24"><path d="M4 20V11M10 20V4M16 20v-6M21 20H3"/></symbol>
+    <symbol id="i-products" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/></symbol>
+    <symbol id="i-areas" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5M7 10l5-5 5 5M5 20h14"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
+    <symbol id="i-merge" viewBox="0 0 24 24"><path d="M7 4v4a4 4 0 0 0 4 4h6M7 20v-4a4 4 0 0 1 4-4M14 9l3 3-3 3"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-sheet" viewBox="0 0 24 24"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 12l6 6M15 12l-6 6"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M16 7l3 3"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20zM12 10v4M12 17v.01"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8M22 21a7 7 0 0 0-4-6.3"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M10 8v8M14 8v8M17 8v8"/></symbol>
+    <symbol id="i-value" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9.5A3 3 0 0 0 12 8c-1.7 0-3 .9-3 2s1.3 1.6 3 2 3 .9 3 2-1.3 2-3 2a3 3 0 0 1-3-1.5M12 6v2M12 16v2"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17v.01"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+    <symbol id="i-logo" viewBox="0 0 24 24"><path d="M5 6v12M8.5 6v12M11 6v12M14.5 6v12M17 6v12M19.5 6v12"/></symbol>
+  </svg>
+
   <!-- Connexion -->
   <section id="login" class="login" hidden>
-    <form id="f-login" class="card">
-      <h1>Inventar · Administration</h1>
-      <label for="password">Mot de passe</label>
-      <input id="password" type="password" autocomplete="current-password" required>
-      <button class="btn primary" type="submit">Se connecter</button>
+    <div class="login-glow" aria-hidden="true"></div>
+    <form id="f-login" class="login-card">
+      <div class="logo big"><svg><use href="#i-logo"/></svg></div>
+      <h1>Inventar</h1>
+      <p class="sub">Administration</p>
+      <div class="field">
+        <svg class="ico"><use href="#i-key"/></svg>
+        <input id="password" type="password" autocomplete="current-password" placeholder="Mot de passe" required>
+      </div>
+      <button class="btn primary block" type="submit">Se connecter</button>
       <p class="error" id="login-err"></p>
     </form>
   </section>
 
   <!-- Application -->
   <div id="app" hidden>
-    <header class="top">
-      <strong class="brand">Inventar</strong>
+    <aside class="side">
+      <div class="brand">
+        <div class="logo"><svg><use href="#i-logo"/></svg></div>
+        <span>Inventar</span>
+      </div>
       <nav id="tabs">
-        <button data-tab="counts" class="active">Comptages</button>
-        <button data-tab="summary">Synthèse</button>
-        <button data-tab="products">Articles</button>
-        <button data-tab="areas">Zones</button>
-        <button data-tab="settings">Paramètres</button>
+        <button title="Comptages" data-tab="counts" class="active"><svg><use href="#i-counts"/></svg><span>Comptages</span></button>
+        <button title="Synthèse" data-tab="summary"><svg><use href="#i-summary"/></svg><span>Synthèse</span></button>
+        <button title="Articles" data-tab="products"><svg><use href="#i-products"/></svg><span>Articles</span></button>
+        <button title="Zones" data-tab="areas"><svg><use href="#i-areas"/></svg><span>Zones</span></button>
+        <button title="Paramètres" data-tab="settings"><svg><use href="#i-settings"/></svg><span>Paramètres</span></button>
       </nav>
-      <span id="stats" class="stats"></span>
-      <button class="btn small" id="logout">Se déconnecter</button>
-    </header>
+      <div class="side-foot">
+        <div class="live" id="stats" title="Dernière synchronisation d'un téléphone"><i></i><span>—</span></div>
+        <button class="nav-btn" id="logout" title="Se déconnecter"><svg><use href="#i-logout"/></svg><span>Déconnexion</span></button>
+      </div>
+    </aside>
 
-    <!-- Comptages -->
-    <section id="tab-counts" class="tab">
-      <div class="toolbar">
-        <label>Regrouper par
-          <select id="c-group">
-            <option value="">Aucun</option>
+    <main class="main">
+      <header class="page-head">
+        <h1 id="page-title">Comptages</h1>
+        <span class="today" id="today"></span>
+      </header>
+
+      <!-- Indicateurs -->
+      <section class="kpis" id="kpis">
+        <div class="kpi kpi-ring">
+          <svg class="ring" viewBox="0 0 44 44"><circle class="track" cx="22" cy="22" r="18"/><circle class="bar" id="k-ring" cx="22" cy="22" r="18"/></svg>
+          <div><div class="k-val"><span id="k-cover">0</span><small>%</small></div><div class="k-lbl">Couverture</div><div class="k-sub" id="k-cover-sub"></div></div>
+        </div>
+        <div class="kpi">
+          <div class="k-ico"><svg><use href="#i-scan"/></svg></div>
+          <div class="grow"><div class="k-val" id="k-counts">0</div><div class="k-lbl">Saisies</div></div>
+          <div class="spark" id="k-spark" title="Saisies par heure (12 h)"></div>
+        </div>
+        <div class="kpi">
+          <div class="k-ico"><svg><use href="#i-value"/></svg></div>
+          <div><div class="k-val" id="k-value">0</div><div class="k-lbl">Valeur comptée</div></div>
+        </div>
+        <div class="kpi">
+          <div class="k-ico"><svg><use href="#i-users"/></svg></div>
+          <div><div class="k-val" id="k-counters">0</div><div class="k-lbl">Compteurs</div><div class="k-sub" id="k-areas"></div></div>
+        </div>
+        <button class="kpi kpi-alert" id="k-alert" type="button" title="Afficher les codes-barres inconnus">
+          <div class="k-ico"><svg><use href="#i-alert"/></svg></div>
+          <div><div class="k-val" id="k-unknown">0</div><div class="k-lbl">Inconnus</div><div class="k-sub" id="k-dups"></div></div>
+        </button>
+      </section>
+
+      <!-- Comptages -->
+      <section id="tab-counts" class="tab">
+        <div class="toolbar">
+          <label class="search"><svg><use href="#i-search"/></svg><input id="c-search" type="search" placeholder="Rechercher…" title="* = joker, par ex. r*du*"></label>
+          <label class="select" title="Regrouper par"><svg><use href="#i-layers"/></svg>
+            <select id="c-group">
+              <option value="">Sans regroupement</option>
+              <option value="product">Article</option>
+              <option value="area">Zone</option>
+              <option value="counter">Compteur</option>
+              <option value="area_product">Zone › Article</option>
+              <option value="product_area">Article › Zone</option>
+            </select>
+          </label>
+          <div class="chips">
+            <label class="chip c-dup" title="Même article compté plusieurs fois dans une zone"><input type="checkbox" id="c-dups"><svg><use href="#i-copy"/></svg>Doublons</label>
+            <label class="chip c-unk" title="Code-barres absent de la liste des articles"><input type="checkbox" id="c-unknown"><svg><use href="#i-help"/></svg>Inconnus</label>
+            <label class="chip" title="Afficher les saisies supprimées ou regroupées"><input type="checkbox" id="c-deleted"><svg><use href="#i-eye"/></svg>Supprimés</label>
+          </div>
+          <span class="spacer"></span>
+          <label class="switch" title="Actualisation automatique toutes les 15 s"><input type="checkbox" id="c-auto" checked><i></i>Live</label>
+          <button class="icon-btn" id="c-refresh" title="Actualiser"><svg><use href="#i-refresh"/></svg></button>
+          <button class="icon-btn" id="c-csv" title="CSV de la vue"><svg><use href="#i-download"/></svg></button>
+          <button class="btn primary" id="c-add"><svg><use href="#i-plus"/></svg>Saisie</button>
+        </div>
+        <div class="grid-card">
+          <div id="grid-counts" class="grid"></div>
+          <div class="legend">
+            <span title="Même article compté plusieurs fois dans une zone"><i class="sw dup"></i>Doublon</span>
+            <span title="Même compteur et même quantité : double scan probable"><i class="sw exact"></i>Double scan</span>
+            <span title="Code-barres absent de la liste des articles"><i class="sw unk"></i>Inconnu</span>
+            <span class="hint"><kbd>Maj</kbd>+clic plage · <kbd>Double-clic</kbd> modifier · <kbd>Suppr</kbd></span>
+          </div>
+        </div>
+
+        <!-- Barre de sélection flottante -->
+        <div class="selbar" id="selbar" hidden>
+          <span id="c-sel"></span>
+          <button class="sb-btn" id="c-merge" disabled title="Regrouper la sélection"><svg><use href="#i-merge"/></svg>Regrouper</button>
+          <button class="sb-btn danger" id="c-delete" disabled title="Supprimer la sélection"><svg><use href="#i-trash"/></svg>Supprimer</button>
+          <button class="sb-btn" id="c-restore" disabled hidden title="Restaurer la sélection"><svg><use href="#i-undo"/></svg>Restaurer</button>
+          <button class="sb-btn ghost" id="c-clear" title="Désélectionner (Échap)"><svg><use href="#i-x"/></svg></button>
+        </div>
+      </section>
+
+      <!-- Synthèse -->
+      <section id="tab-summary" class="tab" hidden>
+        <div class="toolbar">
+          <label class="search"><svg><use href="#i-search"/></svg><input id="s-search" type="search" placeholder="Rechercher…"></label>
+          <div class="seg" id="s-seg">
+            <button data-by="product" class="active">Article</button>
+            <button data-by="product_area">Article × Zone</button>
+            <button data-by="area">Zone</button>
+            <button data-by="counter">Compteur</button>
+          </div>
+          <select id="s-by" hidden>
             <option value="product">Article</option>
-            <option value="area">Zone</option>
-            <option value="counter">Compteur</option>
-            <option value="area_product">Zone › Article</option>
-            <option value="product_area">Article › Zone</option>
-          </select>
-        </label>
-        <input id="c-search" type="search" placeholder="Rechercher… (* = joker)">
-        <label class="check"><input type="checkbox" id="c-dups"> Doublons uniquement</label>
-        <label class="check"><input type="checkbox" id="c-unknown"> Inconnus uniquement</label>
-        <label class="check"><input type="checkbox" id="c-deleted"> Afficher les supprimés</label>
-        <span class="spacer"></span>
-        <label class="check"><input type="checkbox" id="c-auto" checked> Actualisation auto</label>
-        <button class="btn small" id="c-refresh">↻ Actualiser</button>
-        <button class="btn small" id="c-add">+ Ajouter une saisie</button>
-        <button class="btn small" id="c-csv">CSV de la vue</button>
-      </div>
-      <div class="toolbar selbar">
-        <span id="c-sel" class="muted"></span>
-        <button class="btn small primary" id="c-merge" disabled>Regrouper la sélection</button>
-        <button class="btn small danger" id="c-delete" disabled>Supprimer la sélection</button>
-        <button class="btn small" id="c-restore" disabled hidden>Restaurer la sélection</button>
-        <span class="spacer"></span>
-        <span class="legend"><i class="sw dup"></i>même article compté plusieurs fois dans une zone <i class="sw exact"></i>même compteur + même quantité (double scan probable) <i class="sw unk"></i>code-barres inconnu</span>
-      </div>
-      <div id="grid-counts" class="grid"></div>
-    </section>
-
-    <!-- Synthèse -->
-    <section id="tab-summary" class="tab" hidden>
-      <div class="toolbar">
-        <label>Consolider par
-          <select id="s-by">
-            <option value="product">Article (toutes zones)</option>
             <option value="product_area">Article par zone</option>
             <option value="area">Zone</option>
             <option value="counter">Compteur</option>
           </select>
-        </label>
-        <label class="check" id="s-unc-wrap"><input type="checkbox" id="s-uncounted"> Inclure les non comptés</label>
-        <input id="s-search" type="search" placeholder="Rechercher… (* = joker)">
-        <span class="spacer"></span>
-        <button class="btn small" id="s-refresh">↻ Actualiser</button>
-        <a class="btn small" id="s-csv" href="#">Exporter en CSV</a>
-        <a class="btn small primary" href="/api/admin/export.xlsx">Exporter en Excel (toutes les feuilles)</a>
-      </div>
-      <div id="grid-summary" class="grid"></div>
-    </section>
+          <label class="chip" id="s-unc-wrap" title="Inclure les articles ou zones sans comptage"><input type="checkbox" id="s-uncounted"><svg><use href="#i-eye"/></svg>Non comptés</label>
+          <span class="spacer"></span>
+          <button class="icon-btn" id="s-refresh" title="Actualiser"><svg><use href="#i-refresh"/></svg></button>
+          <a class="icon-btn" id="s-csv" href="#" title="Exporter la vue en CSV"><svg><use href="#i-download"/></svg></a>
+          <a class="btn primary" href="/api/admin/export.xlsx" title="Toutes les feuilles"><svg><use href="#i-sheet"/></svg>Excel</a>
+        </div>
+        <div class="grid-card"><div id="grid-summary" class="grid"></div></div>
+      </section>
 
-    <!-- Articles -->
-    <section id="tab-products" class="tab" hidden>
-      <div class="toolbar">
-        <label class="btn small primary file">Importer un CSV…<input type="file" id="p-file" accept=".csv,.txt,text/csv"></label>
-        <button class="btn small" id="p-add">+ Ajouter un article</button>
-        <input id="p-search" type="search" placeholder="Rechercher… (* = joker)">
-        <label class="check"><input type="checkbox" id="p-inactive"> Afficher les inactifs</label>
-        <span class="spacer"></span>
-        <span class="muted" id="p-info"></span>
-      </div>
-      <div id="import" class="panel" hidden>
-        <h3>Importation <span id="i-file"></span></h3>
-        <p class="muted" id="i-meta"></p>
-        <div id="i-warn"></div>
-        <div class="mapping" id="i-map"></div>
-        <div class="sample-wrap"><table class="sample" id="i-sample"></table></div>
-        <label class="check"><input type="checkbox" id="i-deactivate"> Désactiver les articles absents de ce fichier (ils sont masqués sur les téléphones ; les comptages sont conservés)</label>
-        <p class="muted">Les articles sont identifiés par leur <b>code</b> : les existants sont mis à jour, les nouveaux sont ajoutés. Les champs associés à « — » gardent leur valeur actuelle. Plusieurs codes-barres par article : séparez-les par « | ». Les colonnes non associées sont conservées comme informations complémentaires.</p>
-        <div class="row">
-          <button class="btn primary" id="i-go">Importer</button>
-          <button class="btn" id="i-cancel">Annuler</button>
+      <!-- Articles -->
+      <section id="tab-products" class="tab" hidden>
+        <div class="toolbar">
+          <label class="search"><svg><use href="#i-search"/></svg><input id="p-search" type="search" placeholder="Rechercher…"></label>
+          <label class="chip" title="Afficher les articles désactivés"><input type="checkbox" id="p-inactive"><svg><use href="#i-eye"/></svg>Inactifs</label>
+          <span class="pill" id="p-info"></span>
+          <span class="spacer"></span>
+          <button class="btn" id="p-add"><svg><use href="#i-plus"/></svg>Article</button>
+          <label class="btn primary file" title="ou glissez un fichier CSV sur la page"><svg><use href="#i-upload"/></svg>Importer CSV<input type="file" id="p-file" accept=".csv,.txt,text/csv"></label>
         </div>
-      </div>
-      <div id="grid-products" class="grid"></div>
-    </section>
+        <div id="import" class="import-card" hidden>
+          <div class="import-head">
+            <div class="k-ico"><svg><use href="#i-upload"/></svg></div>
+            <div class="grow"><h3>Importation <span id="i-file"></span></h3><p class="muted" id="i-meta"></p></div>
+            <button class="icon-btn" id="i-cancel" title="Annuler"><svg><use href="#i-x"/></svg></button>
+          </div>
+          <div id="i-warn"></div>
+          <div class="mapping" id="i-map"></div>
+          <div class="sample-wrap"><table class="sample" id="i-sample"></table></div>
+          <div class="import-foot">
+            <label class="switch" title="Les articles absents de ce fichier sont masqués sur les téléphones ; leurs comptages sont conservés"><input type="checkbox" id="i-deactivate"><i></i>Désactiver les absents</label>
+            <span class="muted small" title="Les articles sont identifiés par leur code. Les colonnes non associées sont conservées. Plusieurs codes-barres : séparez-les par « | ».">Mise à jour par code article · « — » = inchangé</span>
+            <span class="spacer"></span>
+            <button class="btn primary" id="i-go"><svg><use href="#i-check"/></svg>Importer</button>
+          </div>
+        </div>
+        <div class="grid-card"><div id="grid-products" class="grid"></div></div>
+        <div class="drop" id="drop" hidden><div><svg><use href="#i-upload"/></svg><b>Déposez le fichier CSV</b></div></div>
+      </section>
 
-    <!-- Zones -->
-    <section id="tab-areas" class="tab" hidden>
-      <div class="split">
-        <div class="panel">
-          <h3>Ajouter des zones</h3>
-          <p class="muted">Une zone par ligne (par ex. « Entrepôt A – Rayon 1 »).</p>
-          <textarea id="a-names" rows="8"></textarea>
-          <button class="btn primary" id="a-add">Ajouter</button>
+      <!-- Zones -->
+      <section id="tab-areas" class="tab" hidden>
+        <div class="split">
+          <div class="card add-areas">
+            <h3><svg><use href="#i-plus"/></svg>Nouvelles zones</h3>
+            <textarea id="a-names" rows="10" placeholder="Une zone par ligne&#10;Entrepôt A – Rayon 1&#10;Entrepôt A – Rayon 2"></textarea>
+            <button class="btn primary block" id="a-add">Ajouter</button>
+          </div>
+          <div class="grid-card grow" title="Une zone avec des comptages est désactivée au lieu d'être supprimée"><div id="grid-areas" class="grid"></div></div>
         </div>
-        <div class="grow">
-          <div id="grid-areas" class="grid"></div>
-          <p class="muted">Une zone qui contient déjà des comptages ne peut pas être supprimée : elle est désactivée (masquée sur les téléphones).</p>
-        </div>
-      </div>
-    </section>
+      </section>
 
-    <!-- Paramètres -->
-    <section id="tab-settings" class="tab" hidden>
-      <div class="cards">
-        <div class="panel">
-          <h3>Application mobile</h3>
-          <p>Les compteurs ouvrent <a id="app-url" target="_blank" rel="noopener"></a> sur leur téléphone (Chrome), saisissent le code d'accès, leur nom et la zone. Menu Chrome → « Ajouter à l'écran d'accueil » l'installe comme une application.</p>
+      <!-- Paramètres -->
+      <section id="tab-settings" class="tab" hidden>
+        <div class="cards">
+          <div class="card s-card">
+            <div class="s-ico c1"><svg><use href="#i-phone"/></svg></div>
+            <h3>Application mobile</h3>
+            <a id="app-url" class="url" target="_blank" rel="noopener"></a>
+            <p class="muted small">Chrome → « Ajouter à l'écran d'accueil »</p>
+          </div>
+          <form class="card s-card" id="f-pin">
+            <div class="s-ico c2"><svg><use href="#i-key"/></svg></div>
+            <h3>Code d'accès</h3>
+            <input id="new-pin" type="text" minlength="4" maxlength="32" placeholder="Nouveau code (min. 4)" required autocomplete="off">
+            <button class="btn primary block" type="submit">Changer</button>
+            <p class="muted small">Déconnecte les téléphones · aucune saisie perdue</p>
+          </form>
+          <div class="card s-card">
+            <div class="s-ico c3"><svg><use href="#i-db"/></svg></div>
+            <h3>Sauvegarde</h3>
+            <a class="btn block" href="/api/admin/backup"><svg><use href="#i-download"/></svg>Télécharger</a>
+            <p class="muted small">Copie complète de la base (SQLite)</p>
+          </div>
+          <form class="card s-card danger-zone" id="f-reset">
+            <div class="s-ico c4"><svg><use href="#i-trash"/></svg></div>
+            <h3>Nouvel inventaire</h3>
+            <input id="reset-confirm" type="text" placeholder="Tapez SUPPRIMER" autocomplete="off">
+            <button class="btn danger block" type="submit">Effacer tous les comptages</button>
+            <p class="muted small">Articles et zones conservés · sauvegarde automatique</p>
+          </form>
         </div>
-        <form class="panel" id="f-pin">
-          <h3>Code d'accès des compteurs</h3>
-          <p class="muted">Le changer déconnecte tous les téléphones ; leurs saisies non envoyées sont conservées et envoyées dès que le nouveau code est saisi.</p>
-          <input id="new-pin" type="text" minlength="4" maxlength="32" placeholder="Nouveau code (4 caractères min.)" required autocomplete="off">
-          <button class="btn primary" type="submit">Changer le code</button>
-        </form>
-        <div class="panel">
-          <h3>Sauvegarde</h3>
-          <p class="muted">Télécharger une copie cohérente de toute la base de données (fichier SQLite).</p>
-          <a class="btn" href="/api/admin/backup">Télécharger une sauvegarde</a>
-        </div>
-        <form class="panel danger-zone" id="f-reset">
-          <h3>Commencer un nouvel inventaire</h3>
-          <p class="muted">Supprime <b>tous les comptages</b>. Les articles et les zones sont conservés. Une sauvegarde est d'abord écrite sur le serveur (data/backups).</p>
-          <input id="reset-confirm" type="text" placeholder="Tapez SUPPRIMER pour confirmer" autocomplete="off">
-          <button class="btn danger" type="submit">Supprimer tous les comptages</button>
-        </form>
-      </div>
-    </section>
+      </section>
+    </main>
   </div>
 
   <!-- Regrouper -->
   <dialog id="d-merge">
     <form method="dialog" id="f-merge">
-      <h3>Regrouper des saisies</h3>
+      <div class="d-head"><div class="k-ico"><svg><use href="#i-merge"/></svg></div><h3>Regrouper</h3></div>
       <p id="m-text"></p>
-      <label>Zone de la saisie regroupée <select id="m-area"></select></label>
+      <label>Zone <select id="m-area"></select></label>
       <label>Quantité <input id="m-qty" type="text" inputmode="decimal" required></label>
-      <p class="muted">Les saisies d'origine sont conservées comme supprimées (visibles avec « Afficher les supprimés ») et peuvent être restaurées.</p>
+      <p class="muted small">Les originaux restent restaurables.</p>
       <div class="row">
         <button class="btn primary" value="ok">Regrouper</button>
         <button class="btn" value="cancel" formnovalidate>Annuler</button>
@@ -180,13 +280,17 @@
   <!-- Ajouter une saisie -->
   <dialog id="d-add">
     <form method="dialog" id="f-add">
-      <h3>Ajouter une saisie de comptage</h3>
+      <div class="d-head"><div class="k-ico"><svg><use href="#i-scan"/></svg></div><h3>Nouvelle saisie</h3></div>
       <label>Code article ou code-barres <input id="e-product" required list="dl-products" autocomplete="off"></label>
       <datalist id="dl-products"></datalist>
-      <label>Zone <select id="e-area"></select></label>
-      <label>Quantité <input id="e-qty" type="text" inputmode="decimal" required></label>
-      <label>Compteur <input id="e-counter" value="admin" required></label>
-      <label>Note <input id="e-note"></label>
+      <div class="row2">
+        <label>Zone <select id="e-area"></select></label>
+        <label>Quantité <input id="e-qty" type="text" inputmode="decimal" required></label>
+      </div>
+      <div class="row2">
+        <label>Compteur <input id="e-counter" value="admin" required></label>
+        <label>Note <input id="e-note"></label>
+      </div>
       <div class="row">
         <button class="btn primary" value="ok">Ajouter</button>
         <button class="btn" value="cancel" formnovalidate>Annuler</button>
@@ -197,16 +301,32 @@
   <!-- Ajouter un article -->
   <dialog id="d-product">
     <form method="dialog" id="f-product">
-      <h3>Ajouter un article</h3>
-      <label>Code <input id="n-code" required></label>
+      <div class="d-head"><div class="k-ico"><svg><use href="#i-products"/></svg></div><h3>Nouvel article</h3></div>
+      <div class="row2">
+        <label>Code <input id="n-code" required></label>
+        <label>Unité <input id="n-unit"></label>
+      </div>
       <label>Désignation <input id="n-designation"></label>
-      <label>Code(s)-barres <input id="n-barcode" placeholder="plusieurs : séparez-les par |"></label>
-      <label>Prix <input id="n-price" inputmode="decimal"></label>
-      <label>Unité <input id="n-unit"></label>
-      <label>Stock attendu <input id="n-stock" inputmode="decimal"></label>
+      <label>Code(s)-barres <input id="n-barcode" placeholder="séparés par |"></label>
+      <div class="row2">
+        <label>Prix <input id="n-price" inputmode="decimal" placeholder="0,000"></label>
+        <label>Stock attendu <input id="n-stock" inputmode="decimal"></label>
+      </div>
       <div class="row">
         <button class="btn primary" value="ok">Ajouter</button>
         <button class="btn" value="cancel" formnovalidate>Annuler</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Confirmation -->
+  <dialog id="d-confirm" class="d-confirm">
+    <form method="dialog">
+      <div class="d-head"><div class="k-ico warn"><svg><use href="#i-alert"/></svg></div><h3 id="cf-title">Confirmer</h3></div>
+      <p id="cf-text"></p>
+      <div class="row safe">
+        <button class="btn" value="cancel">Annuler</button>
+        <button class="btn danger" value="ok" id="cf-ok">Confirmer</button>
       </div>
     </form>
   </dialog>
