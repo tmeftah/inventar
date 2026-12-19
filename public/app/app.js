@@ -29,10 +29,12 @@ function toast(msg, kind = '') {
   toastTimer = setTimeout(() => (t.hidden = true), kind === 'bad' ? 3500 : 1800);
 }
 
-function confirmBox(text, okLabel = 'OK') {
+/** Yes/no dialog; with alertOnly, a message with a single OK button. */
+function confirmBox(text, okLabel = 'OK', alertOnly = false) {
   return new Promise((resolve) => {
     $('confirm-text').textContent = text;
     $('confirm-yes').textContent = okLabel;
+    $('confirm-no').hidden = alertOnly;
     $('confirm').hidden = false;
     const done = (v) => { $('confirm').hidden = true; $('confirm-yes').onclick = $('confirm-no').onclick = null; resolve(v); };
     $('confirm-yes').onclick = () => done(true);
@@ -439,6 +441,68 @@ async function sync() {
   if (left) scheduleSync(S.online ? 1000 : 15000);
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const pendingCount = async () => (await idb.byIndex('counts', 'st', 'p')).length + (await idb.byIndex('counts', 'st', 'd')).length;
+
+/** Send everything still waiting, now. True only once the server has received all of it. */
+async function flushAll() {
+  for (let round = 0; round < 50; round++) {
+    while (S.syncing) await sleep(200);
+    if (!(await pendingCount())) return true;
+    if (!S.token || !navigator.onLine) return false;
+    await sync();
+    if (!S.online || !S.token) return false;
+  }
+  return false;
+}
+
+/**
+ * End of session: everything is sent to the server first, then the phone's list is emptied, so the next
+ * session starts blank. Without network nothing is cleared and the session stays open: no count is lost.
+ */
+async function endSession() {
+  const bad = S.recent.filter((c) => c.st === 'x').length;
+  let msg = 'Terminer la session ? Vos saisies seront envoyées puis effacées de ce téléphone.';
+  if (bad) msg += `\n${bad} saisie${bad > 1 ? 's' : ''} refusée${bad > 1 ? 's' : ''} par le serveur ${bad > 1 ? 'seront' : 'sera'} aussi effacée${bad > 1 ? 's' : ''}.`;
+  if (!(await confirmBox(msg, 'Terminer'))) return;
+
+  const btn = $('btn-end');
+  btn.disabled = true;
+  btn.textContent = 'Envoi en cours…';
+  let ok = false;
+  try { ok = await flushAll(); } catch {}
+  btn.disabled = false;
+  btn.textContent = 'Terminer la session';
+
+  if (!ok) {
+    if (!S.token) return; // access code asked again (handleAuthLost); the counts stay on the phone
+    const left = await pendingCount().catch(() => 0);
+    scheduleSync(15000);
+    await confirmBox(
+      `Pas de connexion au serveur. ${left} saisie${left > 1 ? 's' : ''} pas encore envoyée${left > 1 ? 's' : ''}.\n` +
+        'La session reste ouverte et rien n\'est effacé. Réessayez quand le réseau est revenu.',
+      'OK',
+      true
+    );
+    return;
+  }
+
+  // Everything is on the server: forget it on the phone. Only sent ('s') and refused ('x') entries are
+  // deleted, re-checked inside the transaction, so a count that is somehow still unsent is never lost.
+  await idb.run('counts', 'readwrite', (s) => {
+    const req = s.getAll();
+    req.onsuccess = () => { for (const c of req.result) if (c.st === 's' || c.st === 'x') s.delete(c.uid); };
+  });
+  await loadCounts();
+  renderRecent();
+  S.name = '';
+  S.area = null;
+  LS.del('name');
+  LS.del('area');
+  toast('✓ Session terminée, toutes les saisies sont envoyées', 'good');
+  show('s-name');
+}
+
 // ------------------------------------------------------------------- render
 function renderHeader() {
   $('chip-name').textContent = S.name;
@@ -833,19 +897,7 @@ function bind() {
   $('chip-name').addEventListener('click', () => show('s-name'));
   $('chip-area').addEventListener('click', () => { refreshAreas(); show('s-area'); });
   $('btn-scan').addEventListener('click', openScanner);
-  $('btn-end').addEventListener('click', async () => {
-    const pending = S.recent.filter((c) => c.st === 'p').length;
-    const msg = pending
-      ? `${pending} saisie${pending > 1 ? 's' : ''} pas encore envoyée${pending > 1 ? 's' : ''}. Elles restent sur ce téléphone et seront envoyées automatiquement. Terminer la session ?`
-      : 'Terminer votre session de comptage ?';
-    if (!(await confirmBox(msg, 'Terminer'))) return;
-    scheduleSync();
-    S.name = '';
-    S.area = null;
-    LS.del('name');
-    LS.del('area');
-    show('s-name');
-  });
+  $('btn-end').addEventListener('click', endSession);
 
   $('q').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(renderSearch, 120); });
   // Enter = exact match (also makes Bluetooth/keyboard barcode scanners work).
@@ -965,7 +1017,11 @@ async function boot() {
   setInterval(() => { if (!document.hidden) { refreshProducts(); refreshAreas(); } }, 5 * 60 * 1000);
   setInterval(() => { if (!document.hidden) scheduleSync(); }, 30 * 1000);
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  // Without the service worker the app cannot open offline. Chrome refuses it when the HTTPS certificate is
+  // not fully trusted (dev certificate accepted with "Proceed"), or on plain HTTP: say so, it is silent otherwise.
+  const noOffline = () => { $('no-offline').hidden = false; };
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(noOffline);
+  else noOffline();
 }
 
 boot();
