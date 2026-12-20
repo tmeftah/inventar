@@ -1,7 +1,8 @@
 import ExcelJS from 'exceljs';
 import { db } from './db.js';
 
-const LIVE = 'c.deleted_at IS NULL';
+// Counts of the inventory in progress: not deleted, not yet validated.
+const LIVE = 'c.deleted_at IS NULL AND c.inventory_id IS NULL';
 
 const sql = {
   product: `
@@ -168,4 +169,64 @@ export function summaryCsv(by, opts) {
   const lines = [cols.map(([, h]) => h).join(';')];
   for (const r of rows) lines.push(cols.map(([k]) => esc(r[k])).join(';'));
   return '﻿' + lines.join('\r\n') + '\r\n';
+}
+
+// ------------------------------------------------------- validated inventory
+const INVENTORY_COLUMNS = [
+  ['code', 'Code', 16], ['designation', 'Désignation', 40], ['barcode', 'Code-barres', 18], ['unit', 'Unité', 8],
+  ['stock', 'Stock', 11], ['price', 'Prix', 10], ['value', 'Valeur', 12], ['counted', 'Compté', 8],
+  ['qty', 'Compté (net)', 11], ['sold', 'Ventes', 9], ['prev_stock', 'Stock avant', 11], ['diff', 'Écart', 11],
+  ['entries', 'Saisies', 9],
+];
+const UNCOUNTED_LABEL = { zero: 'mis à 0', keep: 'stock conservé' };
+
+function inventoryRow(l) {
+  const value = l.stock === null || l.price === null ? null : round(l.stock * l.price, 2);
+  const diff = l.stock === null || l.prev_stock === null ? null : round(l.stock - l.prev_stock);
+  return { ...l, value, diff, counted: l.counted ? 'oui' : 'non', barcode: l.barcode ? l.barcode.replace(/\|/g, ', ') : '' };
+}
+
+export async function inventoryWorkbook(inv, lines) {
+  const wb = new ExcelJS.Workbook();
+  wb.created = new Date();
+  const ws = wb.addWorksheet('Inventaire', { views: [{ state: 'frozen', ySplit: 4 }] });
+  ws.addRow([inv.name]).font = { bold: true, size: 14 };
+  const meta = ws.addRow([
+    'Validé le',
+    new Date(inv.validated_at),
+    `${inv.counted} / ${inv.products} articles comptés · non comptés : ${UNCOUNTED_LABEL[inv.uncounted] || inv.uncounted}`,
+  ]);
+  meta.getCell(2).numFmt = 'dd/mm/yyyy hh:mm';
+  ws.addRow([]);
+  const header = ws.addRow(INVENTORY_COLUMNS.map(([, h]) => h));
+  header.font = { bold: true };
+  header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8EEF5' } };
+  INVENTORY_COLUMNS.forEach(([k, , width], i) => {
+    const col = ws.getColumn(i + 1);
+    col.width = width;
+    if (k === 'price') col.numFmt = '#,##0.000';
+    if (k === 'value') col.numFmt = '#,##0.00';
+  });
+  for (const l of lines) {
+    const r = inventoryRow(l);
+    ws.addRow(INVENTORY_COLUMNS.map(([k]) => r[k]));
+  }
+  const total = ws.addRow(INVENTORY_COLUMNS.map(([k]) => (k === 'code' ? 'Total' : k === 'stock' ? inv.qty : k === 'value' ? inv.value : null)));
+  total.font = { bold: true };
+  ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: INVENTORY_COLUMNS.length } };
+  return wb.xlsx.writeBuffer();
+}
+
+export function inventoryCsv(lines) {
+  const esc = (v) => {
+    if (v === null || v === undefined) return '';
+    const s = typeof v === 'number' ? String(v).replace('.', ',') : String(v);
+    return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const out = [INVENTORY_COLUMNS.map(([, h]) => h).join(';')];
+  for (const l of lines) {
+    const r = inventoryRow(l);
+    out.push(INVENTORY_COLUMNS.map(([k]) => esc(r[k])).join(';'));
+  }
+  return '﻿' + out.join('\r\n') + '\r\n';
 }

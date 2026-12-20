@@ -17,6 +17,7 @@ import {
 } from '../auth.js';
 import { readCsvBuffer, suggestMapping, inspectRows, parseNumber, cleanBarcodes, FIELDS } from '../csv.js';
 import { summary, buildWorkbook, summaryCsv } from '../reports.js';
+import inventoryRoutes from './inventory.js';
 
 const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const ids = (v) => (Array.isArray(v) ? v.map(Number).filter((n) => Number.isInteger(n) && n > 0) : []);
@@ -24,14 +25,14 @@ const ids = (v) => (Array.isArray(v) ? v.map(Number).filter((n) => Number.isInte
 const COUNT_SELECT = `
   SELECT c.id, c.counted_at, c.received_at, c.counter, c.area_id, a.name AS area,
          c.product_id, p.code, p.designation, p.barcode AS product_barcode, c.barcode AS scanned,
-         c.qty, p.price, p.unit, c.note, c.edited, c.device, c.deleted_at, c.merged_into
+         c.qty, p.price, p.unit, c.note, c.edited, c.device, c.deleted_at, c.merged_into, c.inventory_id
   FROM counts c
   LEFT JOIN products p ON p.id = c.product_id
   LEFT JOIN areas a    ON a.id = c.area_id`;
 
 const q = {
-  counts: db.prepare(`${COUNT_SELECT} WHERE c.deleted_at IS NULL ORDER BY c.counted_at DESC, c.id DESC`),
-  countsAll: db.prepare(`${COUNT_SELECT} ORDER BY c.counted_at DESC, c.id DESC`),
+  counts: db.prepare(`${COUNT_SELECT} WHERE c.deleted_at IS NULL AND c.inventory_id IS NULL ORDER BY c.counted_at DESC, c.id DESC`),
+  countsAll: db.prepare(`${COUNT_SELECT} WHERE c.inventory_id IS NULL ORDER BY c.counted_at DESC, c.id DESC`),
   countById: db.prepare(`${COUNT_SELECT} WHERE c.id = ?`),
   productByCode: db.prepare('SELECT id FROM products WHERE code = ?'),
   productByBarcode: db.prepare(
@@ -41,12 +42,12 @@ const q = {
   insertCount: db.prepare(`
     INSERT INTO counts (uid, product_id, barcode, area_id, counter, qty, note, device, counted_at, edited)
     VALUES (@uid, @product_id, @barcode, @area_id, @counter, @qty, @note, 'admin', @counted_at, 1)`),
-  softDelete: db.prepare('UPDATE counts SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL'),
-  restore: db.prepare('UPDATE counts SET deleted_at = NULL, merged_into = NULL, updated_at = ? WHERE id = ?'),
+  softDelete: db.prepare('UPDATE counts SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND inventory_id IS NULL'),
+  restore: db.prepare('UPDATE counts SET deleted_at = NULL, merged_into = NULL, updated_at = ? WHERE id = ? AND inventory_id IS NULL'),
   markMerged: db.prepare('UPDATE counts SET deleted_at = ?, updated_at = ?, merged_into = ? WHERE id = ?'),
 
   areas: db.prepare(`
-    SELECT a.*, (SELECT COUNT(*) FROM counts c WHERE c.area_id = a.id AND c.deleted_at IS NULL) AS entries
+    SELECT a.*, (SELECT COUNT(*) FROM counts c WHERE c.area_id = a.id AND c.deleted_at IS NULL AND c.inventory_id IS NULL) AS entries
     FROM areas a ORDER BY a.sort, a.name COLLATE NOCASE`),
   insertArea: db.prepare('INSERT INTO areas (name, code, sort) VALUES (?, ?, ?)'),
   areaCountRefs: db.prepare('SELECT COUNT(*) AS n FROM counts WHERE area_id = ?'),
@@ -55,7 +56,7 @@ const q = {
   products: db.prepare(`
     SELECT p.id, p.code, p.designation, p.barcode, p.price, p.unit, p.stock, p.active, p.updated_at,
            p.extra,
-           (SELECT COUNT(*) FROM counts c WHERE c.product_id = p.id AND c.deleted_at IS NULL) AS entries
+           (SELECT COUNT(*) FROM counts c WHERE c.product_id = p.id AND c.deleted_at IS NULL AND c.inventory_id IS NULL) AS entries
     FROM products p ORDER BY p.code`),
   productById: db.prepare('SELECT * FROM products WHERE id = ?'),
   productRefs: db.prepare('SELECT COUNT(*) AS n FROM counts WHERE product_id = ?'),
@@ -64,12 +65,12 @@ const q = {
     SELECT
       (SELECT COUNT(*) FROM products WHERE active = 1)                    AS products,
       (SELECT COUNT(*) FROM areas WHERE active = 1)                       AS areas,
-      (SELECT COUNT(*) FROM counts WHERE deleted_at IS NULL)              AS counts,
-      (SELECT COUNT(DISTINCT product_id) FROM counts WHERE deleted_at IS NULL AND product_id IS NOT NULL) AS counted_products,
-      (SELECT COUNT(*) FROM counts WHERE deleted_at IS NULL AND product_id IS NULL) AS unknown,
-      (SELECT COUNT(DISTINCT counter) FROM counts WHERE deleted_at IS NULL) AS counters,
+      (SELECT COUNT(*) FROM counts WHERE deleted_at IS NULL AND inventory_id IS NULL) AS counts,
+      (SELECT COUNT(DISTINCT product_id) FROM counts WHERE deleted_at IS NULL AND inventory_id IS NULL AND product_id IS NOT NULL) AS counted_products,
+      (SELECT COUNT(*) FROM counts WHERE deleted_at IS NULL AND inventory_id IS NULL AND product_id IS NULL) AS unknown,
+      (SELECT COUNT(DISTINCT counter) FROM counts WHERE deleted_at IS NULL AND inventory_id IS NULL) AS counters,
       (SELECT COALESCE(SUM(c.qty * p.price), 0) FROM counts c JOIN products p ON p.id = c.product_id
-        WHERE c.deleted_at IS NULL)                                       AS value,
+        WHERE c.deleted_at IS NULL AND c.inventory_id IS NULL)          AS value,
       (SELECT MAX(received_at) FROM counts)                               AS last_sync`),
 };
 
@@ -139,6 +140,8 @@ export default async function adminRoutes(app) {
     adm.get('/api/admin/me', async () => ({ ok: true }));
     adm.get('/api/admin/stats', async () => q.stats.get());
 
+    inventoryRoutes(adm);
+
     // -------------------------------------------------------------- counts
     adm.get('/api/admin/counts', async (req) => (req.query.deleted === '1' ? q.countsAll.all() : q.counts.all()));
 
@@ -166,6 +169,7 @@ export default async function adminRoutes(app) {
       const id = Number(req.params.id);
       const cur = q.countById.get(id);
       if (!cur) return reply.code(404).send({ error: 'Introuvable' });
+      if (cur.inventory_id) return reply.code(409).send({ error: 'Cette saisie fait partie d\'un inventaire validé' });
       const b = req.body || {};
       const set = {};
       if ('qty' in b) {
@@ -220,7 +224,7 @@ export default async function adminRoutes(app) {
       const list = ids(req.body?.ids);
       if (list.length < 2) return reply.code(400).send({ error: 'Sélectionnez au moins 2 saisies' });
       const rows = list.map((id) => q.countById.get(id));
-      if (rows.some((r) => !r || r.deleted_at)) return reply.code(400).send({ error: 'Certaines saisies n\'existent plus' });
+      if (rows.some((r) => !r || r.deleted_at || r.inventory_id)) return reply.code(400).send({ error: 'Certaines saisies n\'existent plus' });
       const key = (r) => (r.product_id ? `p${r.product_id}` : `b${r.scanned}`);
       if (new Set(rows.map(key)).size > 1) {
         return reply.code(400).send({ error: 'Seules les saisies d\'un même article peuvent être regroupées' });
@@ -523,11 +527,12 @@ export default async function adminRoutes(app) {
       return sendFile(reply, `inventaire-sauvegarde-${stamp()}.db`, 'application/octet-stream', data);
     });
 
-    // Start a new inventory: archive the database, then remove every count.
+    // Drop the count in progress: archive the database, then remove every count not yet validated.
+    // Validated inventories and their counts stay.
     adm.post('/api/admin/reset-counts', async (req, reply) => {
       if (req.body?.confirm !== 'SUPPRIMER') return reply.code(400).send({ error: 'Tapez SUPPRIMER pour confirmer' });
       const file = backupTo(path.join(config.backupDir, `before-reset-${stamp()}.db`));
-      const n = db.prepare('DELETE FROM counts').run().changes;
+      const n = db.prepare('DELETE FROM counts WHERE inventory_id IS NULL').run().changes;
       settings.set('last_reset', nowIso());
       return { removed: n, backup: path.basename(file) };
     });

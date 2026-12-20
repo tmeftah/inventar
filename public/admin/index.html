@@ -46,6 +46,7 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
     <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+    <symbol id="i-stock" viewBox="0 0 24 24"><path d="M9 4h6v3H9zM9 5.5H6a1 1 0 0 0-1 1V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6.5a1 1 0 0 0-1-1h-3"/><path d="m8.5 14 2.5 2.5 4.5-5"/></symbol>
     <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/></symbol>
     <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></symbol>
     <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></symbol>
@@ -85,7 +86,8 @@
       <button class="side-search" id="open-pal" title="Rechercher un article, une action… (Ctrl+K)"><svg><use href="#i-search"/></svg><span>Rechercher…</span><kbd>Ctrl K</kbd></button>
       <nav id="tabs">
         <button title="Comptages" data-tab="counts" class="active"><svg><use href="#i-counts"/></svg><span>Comptages</span></button>
-        <button title="Synthèse" data-tab="summary"><svg><use href="#i-summary"/></svg><span>Synthèse</span></button>
+        <button title="Contrôle du comptage en cours, avant validation" data-tab="summary"><svg><use href="#i-summary"/></svg><span>Contrôle</span></button>
+        <button title="Inventaire validé et validation du comptage" data-tab="inventory"><svg><use href="#i-stock"/></svg><span>Inventaire</span></button>
         <button title="Articles" data-tab="products"><svg><use href="#i-products"/></svg><span>Articles</span></button>
         <button title="Zones" data-tab="areas"><svg><use href="#i-areas"/></svg><span>Zones</span></button>
         <button title="Paramètres" data-tab="settings"><svg><use href="#i-settings"/></svg><span>Paramètres</span></button>
@@ -185,7 +187,7 @@
         </div>
       </section>
 
-      <!-- Synthèse -->
+      <!-- Contrôle (comptage en cours) -->
       <section id="tab-summary" class="tab" hidden>
         <div class="toolbar">
           <label class="search"><svg><use href="#i-search"/></svg><input id="s-search" type="search" placeholder="Rechercher…"></label>
@@ -215,6 +217,47 @@
           <a class="btn primary" href="/api/admin/export.xlsx" title="Toutes les feuilles"><svg><use href="#i-sheet"/></svg>Excel</a>
         </div>
         <div class="grid-card"><div id="grid-summary" class="grid"></div></div>
+      </section>
+
+      <!-- Inventaire -->
+      <section id="tab-inventory" class="tab" hidden>
+        <div class="card inv-open" id="inv-open">
+          <div class="k-ico"><svg><use href="#i-counts"/></svg></div>
+          <div class="grow">
+            <h3>Comptage en cours</h3>
+            <p class="muted" id="io-text"></p>
+            <div class="io-flags" id="io-flags"></div>
+          </div>
+          <button class="btn primary" id="io-validate"><svg><use href="#i-check"/></svg>Valider l'inventaire</button>
+        </div>
+        <div class="toolbar" id="inv-bar">
+          <label class="select" title="Inventaires validés"><svg><use href="#i-stock"/></svg>
+            <select id="v-pick"></select>
+          </label>
+          <label class="search"><svg><use href="#i-search"/></svg><input id="v-search" type="search" placeholder="Rechercher…"></label>
+          <div class="seg" id="v-filter" title="Lignes à afficher">
+            <button data-f="all" class="active">Tous</button>
+            <button data-f="counted">Comptés</button>
+            <button data-f="uncounted">Non comptés</button>
+            <button data-f="diff">Écarts</button>
+          </div>
+          <button class="btn ghost small-btn" id="v-reset" hidden title="Effacer tous les filtres"><svg><use href="#i-filter-x"/></svg>Effacer les filtres</button>
+          <span class="spacer"></span>
+          <span class="pill" id="v-info"></span>
+          <button class="icon-btn" data-cols="inventory" title="Colonnes affichées"><svg><use href="#i-columns"/></svg></button>
+          <a class="icon-btn" id="v-csv" href="#" title="Exporter en CSV"><svg><use href="#i-download"/></svg></a>
+          <a class="btn primary" id="v-xlsx" href="#"><svg><use href="#i-sheet"/></svg>Excel</a>
+        </div>
+        <div class="inv-head" id="inv-head">
+          <div class="inv-meta" id="inv-meta"></div>
+          <button class="btn small-btn" id="v-undo" hidden title="Remettre les stocks d'avant et renvoyer les saisies dans Comptages"><svg><use href="#i-undo"/></svg>Annuler la validation</button>
+        </div>
+        <div class="grid-card" id="inv-grid-card"><div id="grid-inventory" class="grid"></div></div>
+        <div class="card inv-empty" id="inv-empty" hidden>
+          <div class="k-ico"><svg><use href="#i-stock"/></svg></div>
+          <h3>Aucun inventaire validé</h3>
+          <p class="muted">Quand le comptage est terminé et vérifié, cliquez sur <b>Valider l'inventaire</b>. Le stock de chaque article devient sa quantité comptée, et l'inventaire apparaît ici.</p>
+        </div>
       </section>
 
       <!-- Articles -->
@@ -301,10 +344,10 @@
           </div>
           <form class="card s-card danger-zone" id="f-reset">
             <div class="s-ico c4"><svg><use href="#i-trash"/></svg></div>
-            <h3>Nouvel inventaire</h3>
+            <h3>Abandonner le comptage</h3>
             <input id="reset-confirm" type="text" placeholder="Tapez SUPPRIMER" autocomplete="off">
-            <button class="btn danger block" type="submit">Effacer tous les comptages</button>
-            <p class="muted small">Articles et zones conservés · sauvegarde automatique</p>
+            <button class="btn danger block" type="submit">Effacer le comptage en cours</button>
+            <p class="muted small">Pour terminer un comptage, validez-le plutôt (onglet Inventaire). Inventaires validés, articles et zones conservés · sauvegarde automatique</p>
           </form>
           <div class="card s-card danger-zone">
             <div class="s-ico c4"><svg><use href="#i-products"/></svg></div>
@@ -367,11 +410,32 @@
       <label>Code(s)-barres <input id="n-barcode" placeholder="séparés par |"></label>
       <div class="row2">
         <label>Prix <input id="n-price" inputmode="decimal" placeholder="0,000"></label>
-        <label>Stock attendu <input id="n-stock" inputmode="decimal"></label>
+        <label>Stock <input id="n-stock" inputmode="decimal"></label>
       </div>
       <p class="error" id="n-err"></p>
       <div class="row">
         <button class="btn primary" value="ok">Ajouter</button>
+        <button class="btn" value="cancel" formnovalidate>Annuler</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Valider l'inventaire -->
+  <dialog id="d-validate" class="d-validate">
+    <form method="dialog" id="f-validate">
+      <div class="d-head"><div class="k-ico"><svg><use href="#i-stock"/></svg></div><h3>Valider l'inventaire</h3></div>
+      <p class="muted small">Le stock de chaque article compté devient sa quantité nette (comptée − vendue). Les saisies sont archivées avec l'inventaire et Comptages repart à zéro pour le prochain comptage.</p>
+      <label>Nom <input id="v-name" required maxlength="100" autocomplete="off"></label>
+      <ul class="v-checks" id="v-checks"></ul>
+      <fieldset class="v-radio" id="v-unc">
+        <legend id="v-unc-title">Articles non comptés</legend>
+        <label><input type="radio" name="v-unc" value="zero"><span><b>Mettre leur stock à 0</b><small>Inventaire complet : ce qui n'a pas été compté n'est plus en stock.</small></span></label>
+        <label><input type="radio" name="v-unc" value="keep"><span><b>Garder leur stock actuel</b><small>Inventaire partiel : seules certaines zones ou certains articles ont été comptés.</small></span></label>
+      </fieldset>
+      <label class="v-ack" id="v-ack-wrap"><input type="checkbox" id="v-ack"><span>J'ai vérifié les points signalés ci-dessus</span></label>
+      <p class="error" id="v-err"></p>
+      <div class="row">
+        <button class="btn primary" value="ok" id="v-go">Valider</button>
         <button class="btn" value="cancel" formnovalidate>Annuler</button>
       </div>
     </form>

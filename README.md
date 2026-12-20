@@ -3,7 +3,7 @@
 Stock-taking app: counters scan or search products on their phone and enter quantities; the admin consolidates, cleans up and exports the results on a PC.
 
 - **Phone app** (`/`): access code → name → area → scan or search → quantity. Works on Android 12+ in Chrome, can be installed to the home screen, and keeps working offline. Entries are queued on the phone and sent automatically.
-- **Admin** (`/admin`): Excel-like grid of every entry, grouping by product / area / counter, duplicate highlighting, inline editing, combining and deleting (with restore), a consolidated summary against expected stock, and Excel/CSV export.
+- **Admin** (`/admin`): Excel-like grid of every entry, grouping by product / area / counter, duplicate highlighting, inline editing, combining and deleting (with restore), a consolidated summary against expected stock, Excel/CSV export, and validation of the count into the current inventory (stock per product), with a history of validated inventories.
 - **Stack:** Node 22 + Fastify + SQLite (better-sqlite3, WAL) in a single container behind Traefik. No front-end framework and no build step.
 
 ## Quick start
@@ -109,11 +109,23 @@ All data is in `./data` (`inventar.db` plus `backups/`). The app also writes an 
    - *Combine selected* merges entries of one product into a single entry. *Delete* removes entries. Originals are kept and can be restored with *Show deleted*.
    - Sales (negative quantities) carry a blue *vente* tag; the *Ventes* chip lists only them. Totals are net (counted − sold). The admin can also type a negative quantity.
    - Unknown barcode: click *Créer* in its Code cell, or type a product code into the cell (or into *New entry*). If no product has that code, the admin is asked whether to create it. A new product is linked to every unknown entry with a matching barcode.
-6. **Admin → Summary:** totals per product (with expected stock and the difference), per product and area, per area, or per counter. For products and areas, choose *Counted*, *Not counted* or *All*. *Compté (net)* is counted minus sold; *Ventes* shows what was sold during the count. *Export Excel* writes all these views plus the raw entries into one workbook.
-7. **Find anything:** *Ctrl K* (⌘K on a Mac), or the search box in the sidebar, opens a search over products and commands (open a tab, filter counts, show sales, export…). Picking a product opens its **panel**: net count against expected stock, sales, value, totals per area and every entry with who counted it and when. The panel can show its entries in Counts, edit the product or add an entry. The panel also opens from a product's name in Counts, from a row in Summary or from the arrow at the start of a row in Products.
+6. **Admin → Contrôle** (checking the count in progress, before validation): totals per product (with expected stock, *Attendu*, and the difference), per product and area, per area, or per counter. For products and areas, choose *Counted*, *Not counted* or *All*. *Compté (net)* is counted minus sold; *Ventes* shows what was sold during the count. *Export Excel* writes all these views plus the raw entries into one workbook.
+7. **Find anything:** *Ctrl K* (⌘K on a Mac), or the search box in the sidebar, opens a search over products and commands (open a tab, filter counts, show sales, export…). Picking a product opens its **panel**: net count against expected stock, sales, value, totals per area and every entry with who counted it and when. The panel can show its entries in Counts, edit the product or add an entry. The panel also opens from a product's name in Counts, from a row in Contrôle or from the arrow at the start of a row in Products.
 8. **Admin → Areas → Avancement:** one card per area with entries, products, value, who is counting and when the last entry came in. *En cours* means an entry in the last 10 minutes. Click a card to see its entries. *Gestion* is the area list as before. The sidebar sets the theme (auto, light, dark).
-9. **Tables:** every column has a filter. Number columns take `5`, `>0`, `<=10`, `<>0` or a range `2..8`. The columns button shows or hides columns. To change the order, drag a column header, or drag a line in the columns menu. Choice and order are kept in this browser, per table (and per Summary view); *Réinitialiser* in the menu brings back the defaults. In Counts the default order puts what was counted first: code, name, quantity, then area, counter and date. *Clear filters* resets the filters.
-10. **Next inventory:** Settings → *Start a new inventory* deletes all counts (after an automatic backup). Products and areas stay.
+9. **Tables:** every column has a filter. Number columns take `5`, `>0`, `<=10`, `<>0` or a range `2..8`. The columns button shows or hides columns. To change the order, drag a column header, or drag a line in the columns menu. Choice and order are kept in this browser, per table (and per Contrôle view); *Réinitialiser* in the menu brings back the defaults. In Counts the default order puts what was counted first: code, name, quantity, then area, counter and date. *Clear filters* resets the filters.
+10. **Validate the count → current inventory (Admin → Inventaire).** When counting is finished and checked, click *Valider l'inventaire*. The dialog first lists what still needs attention:
+    - entries with an unknown barcode, which go into no stock;
+    - products with a negative total (more sold than counted);
+    - when the last entry came in, so you can make sure every phone has sent everything.
+
+    Then choose what happens to **products that were not counted**: *set their stock to 0* (full inventory) or *keep their current stock* (partial inventory, e.g. only some areas). On validation:
+    - the database is backed up (`data/backups/before-validate-*.db`);
+    - each counted product's **stock becomes its net count** (counted − sold), visible in Products → *Stock*;
+    - a snapshot of every product is kept: stock, price, value, net count, sales, stock before and difference. Later changes to products do not alter it;
+    - the entries are archived with the inventory and *Comptages* is empty again, ready for the next count. The stock just validated becomes the expected stock (*Attendu*) of that next count.
+
+    The **Inventaire** tab shows the current inventory: value, quantity and one line per product, filterable by *Comptés*, *Non comptés* and *Écarts* (stock changed). Earlier inventories are in the list at the top left. Each one exports to Excel or CSV. *Annuler la validation* (latest inventory only) puts back the stocks from before and returns its entries to *Comptages*. Phones keep working during and after validation: entries that arrive after it start the next count.
+11. **Abandon a count:** Settings → *Abandonner le comptage* deletes the entries not yet validated (after an automatic backup). Validated inventories, products and areas stay.
    Settings → *Delete all products* (or the bin in Products) empties the product list, after a backup. Counts are kept as unknown barcodes and are linked again when matching products are imported.
 
 ## Look and readability
@@ -164,6 +176,7 @@ server/            Fastify app
   reports.js       summaries, Excel + CSV export
   routes/counter.js  phone API (login, areas, products, sync)
   routes/admin.js    admin API
+  routes/inventory.js  validation of the count, inventory history, undo, inventory export
 public/app/        phone PWA (index.html, app.js, app.css, sw.js)
   fonts/           Atkinson Hyperlegible Next + Mono (SIL OFL, see OFL.txt), also used by the admin
 public/admin/      admin UI (Tabulator grids)

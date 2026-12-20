@@ -24,7 +24,7 @@ const q = {
     VALUES (@uid, @product_id, @barcode, @area_id, @counter, @qty, @note, @device, @counted_at)
     ON CONFLICT(uid) DO NOTHING`),
   deleteCount: db.prepare(
-    'UPDATE counts SET deleted_at = ?, updated_at = ? WHERE uid = ? AND device = ? AND deleted_at IS NULL'
+    'UPDATE counts SET deleted_at = ?, updated_at = ? WHERE uid = ? AND device = ? AND deleted_at IS NULL AND inventory_id IS NULL'
   ),
 };
 

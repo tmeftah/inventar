@@ -141,7 +141,7 @@ function tickBox(cell) {
 // ------------------------------------------------------- column chooser
 // Hidden/visible columns and their order are remembered per table (and per summary view) in this browser.
 // Columns move by dragging their header, or in the « Colonnes » menu.
-const DEFAULT_HIDDEN = { counts: ['received_at', 'device'], products: ['updated_at'] };
+const DEFAULT_HIDDEN = { counts: ['received_at', 'device'], products: ['updated_at'], inventory: ['barcode'] };
 // Default order where it differs from the definitions: in Comptages, what was counted comes first.
 const DEFAULT_ORDER = {
   counts: ['id', 'code', 'designation', 'qty', 'area', 'counter', 'counted_at', '_barcode', 'price', '_value', 'note', 'received_at', 'device'],
@@ -376,7 +376,7 @@ async function start() {
   loadStats();
 }
 
-const TITLES = { counts: 'Comptages', summary: 'Synthèse', products: 'Articles', areas: 'Zones', settings: 'Paramètres' };
+const TITLES = { counts: 'Comptages', summary: 'Contrôle', inventory: 'Inventaire', products: 'Articles', areas: 'Zones', settings: 'Paramètres' };
 
 function switchTab(tab) {
   S.tab = tab;
@@ -386,6 +386,7 @@ function switchTab(tab) {
   document.querySelectorAll('.tab').forEach((s) => (s.hidden = s.id !== 'tab-' + tab));
   if (tab === 'counts') { tables.counts && tables.counts.redraw(); loadCounts(true); }
   if (tab === 'summary') loadSummary();
+  if (tab === 'inventory') { tables.inventory && tables.inventory.redraw(); loadInventory(); }
   if (tab === 'products') loadProducts();
   if (tab === 'areas') { loadAreas(); if (S.zoneView === 'board') loadZoneBoard(); }
   loadStats();
@@ -873,7 +874,7 @@ const SUMMARY_COLS = {
     numCol('Compté (net)', 'qty', true),
     soldCol(),
     numCol('Attendu', 'stock'),
-    { ...numCol('Écart', 'diff'), formatter: (c) => { const v = c.getValue(); c.getElement().classList.toggle('neg', v < 0); c.getElement().classList.toggle('pos', v > 0); return v === null ? '' : (v > 0 ? '+' : '') + num(v); } },
+    { ...numCol('Écart', 'diff'), formatter: diffFmt },
     priceCol('Prix', 'price'),
     moneyCol('Valeur', 'value', true),
     numCol('Saisies', 'entries', true),
@@ -915,6 +916,13 @@ const SUMMARY_COLS = {
     { title: 'Dernier comptage', field: 'last_at', width: 150, formatter: (c) => dt(c.getValue()) },
   ],
 };
+/** Difference: red below 0, green above, with its sign. */
+function diffFmt(c) {
+  const v = c.getValue();
+  c.getElement().classList.toggle('neg', v < 0);
+  c.getElement().classList.toggle('pos', v > 0);
+  return v === null || v === undefined ? '' : (v > 0 ? '+' : '') + num(v);
+}
 function numCol(title, field, sum) {
   return { title, field, width: 108, hozAlign: 'right', sorter: 'number', formatter: (c) => num(c.getValue()), ...NUM_FILTER, ...(sum ? { bottomCalc: 'sum', bottomCalcFormatter: (c) => `<b>${num(c.getValue())}</b>` } : {}) };
 }
@@ -939,7 +947,8 @@ async function loadSummary() {
   try {
     const rows = await api(`/api/admin/summary?${qs}`);
     // Keep the column filters when the same view is reloaded.
-    const keep = tables.summary && S.sumBy === by ? tables.summary.getHeaderFilters() : [];
+    const keep = S.sumPreset || (tables.summary && S.sumBy === by ? tables.summary.getHeaderFilters() : []);
+    S.sumPreset = null;
     if (tables.summary) tables.summary.destroy();
     S.sumBy = by;
     closeColumns();
@@ -996,6 +1005,227 @@ function applySummaryFilter() {
   updateSummaryInfo();
 }
 
+// --------------------------------------------------------------- inventory
+// The count in progress is validated into an inventory: each product's net count becomes its stock.
+const INV = { list: [], current: null, filter: 'all', check: null };
+
+function inventoryCols() {
+  return [
+    { title: 'Code', field: 'code', width: 130, sorter: 'alphanum', formatter: (c) => `<span class="code">${esc(c.getValue())}</span>`, ...TXT },
+    { title: 'Désignation', field: 'designation', minWidth: 170, ...TXT },
+    { title: 'Code-barres', field: 'barcode', width: 140, formatter: (c) => `<span class="code">${esc((c.getValue() || '').replace(/\|/g, ' · '))}</span>`, ...TXT },
+    { title: 'Unité', field: 'unit', width: 84, ...TXT },
+    { ...numCol('Stock', 'stock', true), cssClass: 'inv-stock', formatter: (c) => { c.getElement().classList.toggle('neg', c.getValue() < 0); return num(c.getValue()); } },
+    priceCol('Prix', 'price'),
+    moneyCol('Valeur', 'value', true),
+    { ...numCol('Compté', 'qty'), headerTooltip: 'Compté net : comptages moins ventes', formatter: (c) => (c.getRow().getData().counted ? num(c.getValue()) : '<span class="badge del">non compté</span>') },
+    soldCol(),
+    { ...numCol('Stock avant', 'prev_stock'), width: 132, headerTooltip: 'Stock de l\'article avant cette validation' },
+    { ...numCol('Écart', 'diff'), formatter: diffFmt },
+    { ...numCol('Saisies', 'entries', true), width: 96 },
+  ];
+}
+
+async function buildInventoryTable() {
+  const t = await makeTable('#grid-inventory', {
+    height: '100%',
+    layout: 'fitColumns',
+    index: 'id',
+    placeholder: 'Aucune ligne',
+    columnDefaults: { headerFilterPlaceholder: 'Filtrer…' },
+    movableColumns: true,
+    columnCalcs: 'both',
+    rowFormatter: (row) => row.getElement().classList.toggle('r-uncounted', !row.getData().counted),
+    columns: withVisibility('inventory', inventoryCols()),
+  });
+  t.on('rowClick', (e, row) => { const d = row.getData(); if (d.product_id) openInspector(d.product_id); });
+  t.on('dataFiltered', (f, rows) => updateInventoryInfo(rows.length));
+  watchMoves('inventory', t);
+  return t;
+}
+
+function renderOpenCount() {
+  const c = INV.check;
+  $('io-text').innerHTML = c.entries
+    ? `<b>${num(c.entries)}</b> ${pl(c.entries, 'saisie', 'saisies')} · <b>${num(c.counted)}</b> / ${num(c.products)} articles comptés · valeur <b>${money(c.value)}</b>` +
+      (c.first_at ? ` · depuis le ${dt(c.first_at)}` : '')
+    : 'Aucune saisie à valider. Les nouvelles saisies des téléphones arrivent ici.';
+  const flags = [];
+  if (c.unknown) flags.push(`<button type="button" class="flag bad" data-go="unknown" title="Afficher ces saisies dans Comptages">${icon('help')}${num(c.unknown)} ${pl(c.unknown, 'saisie inconnue', 'saisies inconnues')}</button>`);
+  if (c.negative) flags.push(`<button type="button" class="flag warn" data-go="negative" title="${esc(c.negative_list.map((n) => n.code).join(', '))}">${icon('alert')}${num(c.negative)} ${pl(c.negative, 'article en négatif', 'articles en négatif')}</button>`);
+  if (c.entries && c.uncounted) flags.push(`<button type="button" class="flag" data-go="uncounted" title="Afficher dans Contrôle">${icon('eye')}${num(c.uncounted)} non ${pl(c.uncounted, 'compté', 'comptés')}</button>`);
+  if (c.entries && !c.unknown && !c.negative) flags.push(`<span class="flag good">${icon('check')}Prêt à valider</span>`);
+  $('io-flags').innerHTML = flags.join('');
+  $('io-validate').disabled = !c.entries;
+}
+
+/** Follow a warning to the place where it can be fixed. */
+function goFix(what) {
+  if (what === 'unknown') countsChip('c-unknown');
+  if (what === 'uncounted') summaryView('product', 'uncounted');
+  if (what === 'negative') {
+    S.sumPreset = [{ field: 'qty', value: '<0' }];
+    summaryView('product', 'counted');
+  }
+}
+
+async function loadInventory(id) {
+  try {
+    const [check, list] = await Promise.all([api('/api/admin/inventory/check'), api('/api/admin/inventories')]);
+    INV.check = check;
+    INV.list = list;
+    renderOpenCount();
+    const has = list.length > 0;
+    $('inv-bar').hidden = $('inv-grid-card').hidden = $('inv-head').hidden = !has;
+    $('inv-empty').hidden = has;
+    if (!has) { INV.current = null; return; }
+    $('v-pick').innerHTML = list
+      .map((i) => {
+        const day = new Date(i.validated_at).toLocaleDateString('fr-FR');
+        return `<option value="${i.id}">${esc(i.name)}${i.name.includes(day) ? '' : ' · ' + day}${i.latest ? ' (actuel)' : ''}</option>`;
+      })
+      .join('');
+    const keep = INV.current && list.some((i) => i.id === INV.current.id) ? INV.current.id : list[0].id;
+    const want = id ?? keep;
+    $('v-pick').value = String(want);
+    await showInventory(want);
+  } catch (e) { fail(e); }
+}
+
+async function showInventory(id) {
+  try {
+    const { inventory: inv, lines } = await api(`/api/admin/inventories/${id}`);
+    INV.current = inv;
+    $('v-csv').href = `/api/admin/inventories/${inv.id}/export.csv`;
+    $('v-xlsx').href = `/api/admin/inventories/${inv.id}/export.xlsx`;
+    $('v-undo').hidden = !inv.latest;
+    const tile = (label, value, cls = '') => `<div class="${cls}"><small>${label}</small><b>${value}</b></div>`;
+    $('inv-meta').innerHTML =
+      (inv.latest ? '' : tile('Inventaire précédent', 'archivé', 'old')) +
+      tile('Validé le', esc(dt(inv.validated_at))) +
+      tile('Valeur du stock', money(inv.value)) +
+      tile('Quantité totale', num(inv.qty)) +
+      tile('Articles comptés', `${num(inv.counted)} / ${num(inv.products)}`) +
+      tile('Non comptés', inv.uncounted === 'zero' ? 'mis à 0' : 'stock gardé') +
+      tile('Saisies', num(inv.entries) + (inv.unknown ? ` <span class="muted">(${num(inv.unknown)} ${pl(inv.unknown, 'inconnue', 'inconnues')})</span>` : ''));
+    await ensureTable('inventory', buildInventoryTable);
+    await tables.inventory.replaceData(lines);
+    markColsButton('inventory');
+    applyInventoryFilter();
+  } catch (e) { fail(e); }
+}
+
+function updateInventoryInfo(shown) {
+  const t = tables.inventory;
+  if (!t) return;
+  const total = t.getDataCount();
+  if (shown === undefined) shown = t.getDataCount('active');
+  $('v-info').innerHTML = shown === total ? `${num(total)} ${pl(total, 'article', 'articles')}` : `<b>${num(shown)}</b> / ${num(total)} ${pl(total, 'article', 'articles')}`;
+  $('v-reset').hidden = !($('v-search').value.trim() || INV.filter !== 'all' || t.getHeaderFilters().length);
+}
+
+function applyInventoryFilter() {
+  const t = tables.inventory;
+  if (!t) return;
+  const q = searchTests($('v-search').value);
+  const f = INV.filter;
+  t.setFilter((r) => {
+    if (f === 'counted' && !r.counted) return false;
+    if (f === 'uncounted' && r.counted) return false;
+    if (f === 'diff' && !r.diff) return false;
+    if (!q.length) return true;
+    const h = norm([r.code, r.designation, r.barcode, r.unit].join(SEP));
+    return q.every((test) => test(h));
+  });
+  updateInventoryInfo();
+}
+
+function setInventoryFilter(f) {
+  INV.filter = f;
+  document.querySelectorAll('#v-filter button').forEach((x) => x.classList.toggle('active', x.dataset.f === f));
+  applyInventoryFilter();
+}
+
+async function openValidate() {
+  let c;
+  try { c = await api('/api/admin/inventory/check'); } catch (e) { return fail(e); }
+  if (!c.entries) return toast('Aucune saisie à valider', 'bad');
+  const d = $('d-validate');
+  $('f-validate').reset();
+  $('v-err').textContent = '';
+  $('v-name').value = `Inventaire ${new Date().toLocaleDateString('fr-FR')}`;
+
+  const li = (kind, ic, html, go) => `<li class="${kind}">${icon(ic)}<span>${html}${go ? ` <button type="button" class="link" data-go="${go}">Voir</button>` : ''}</span></li>`;
+  const items = [
+    li('ok', 'check', `<b>${num(c.entries)}</b> ${pl(c.entries, 'saisie', 'saisies')} · <b>${num(c.counted)}</b> / ${num(c.products)} articles comptés · valeur <b>${money(c.value)}</b>`),
+  ];
+  if (c.unknown) {
+    items.push(li('bad', 'help', `<b>${num(c.unknown)} ${pl(c.unknown, 'saisie', 'saisies')} avec un code-barres inconnu</b> (${num(c.unknown_codes)} ${pl(c.unknown_codes, 'code', 'codes')}) : ${pl(c.unknown, 'elle n\'entre', 'elles n\'entrent')} dans aucun stock. Créez ou reliez les articles avant de valider.`, 'unknown'));
+  }
+  if (c.negative) {
+    const names = c.negative_list.slice(0, 5).map((n) => `${esc(n.code)} (${num(n.qty)})`).join(', ') + (c.negative > 5 ? '…' : '');
+    items.push(li('warn', 'alert', `<b>${num(c.negative)} ${pl(c.negative, 'article a', 'articles ont')} un total négatif</b>, plus de ventes que de comptages : ${names}. ${pl(c.negative, 'Son', 'Leur')} stock sera négatif.`, 'negative'));
+  }
+  items.push(li('info', 'phone', c.last_sync
+    ? `Dernière saisie reçue ${esc(rel(c.last_sync))}. Vérifiez que chaque téléphone a tout envoyé (pas de « ⚠ hors ligne » en haut de l'écran).`
+    : 'Aucune saisie reçue des téléphones.'));
+  $('v-checks').innerHTML = items.join('');
+
+  const unc = c.uncounted > 0;
+  $('v-unc').hidden = !unc;
+  $('v-unc-title').textContent = `${num(c.uncounted)} ${pl(c.uncounted, 'article non compté', 'articles non comptés')}` +
+    (c.uncounted_with_stock ? ` · ${num(c.uncounted_with_stock)} avec un stock` : '');
+  document.querySelectorAll('[name="v-unc"]').forEach((r) => (r.required = unc));
+  const needAck = !!(c.unknown || c.negative);
+  $('v-ack-wrap').hidden = !needAck;
+  $('v-ack').required = needAck;
+
+  $('v-checks').onclick = (e) => {
+    const b = e.target.closest('[data-go]');
+    if (!b) return;
+    d.close('cancel');
+    goFix(b.dataset.go);
+  };
+  $('f-validate').onsubmit = async (e) => {
+    if (e.submitter?.value !== 'ok') return;
+    e.preventDefault();
+    $('v-err').textContent = '';
+    const uncounted = unc ? document.querySelector('[name="v-unc"]:checked')?.value : 'keep';
+    $('v-go').disabled = true;
+    try {
+      const inv = await api('/api/admin/inventory/validate', { json: { name: $('v-name').value, uncounted } });
+      d.close('ok');
+      toast(`Inventaire validé : ${num(inv.counted)} ${pl(inv.counted, 'article compté', 'articles comptés')}, valeur ${money(inv.value)}`, 'good');
+      S.products = [];
+      INV.current = null;
+      if (S.tab !== 'inventory') switchTab('inventory');
+      loadInventory(inv.id);
+      loadCounts(true);
+      loadStats();
+    } catch (err) { $('v-err').textContent = err.message; }
+    finally { $('v-go').disabled = false; }
+  };
+  d.returnValue = '';
+  d.showModal();
+  $('v-name').select();
+}
+
+async function undoInventory() {
+  const inv = INV.current;
+  if (!inv || !inv.latest) return;
+  const text = `Les stocks reviennent à leurs valeurs d'avant le ${dt(inv.validated_at)}, et ses ${num(inv.entries)} ${pl(inv.entries, 'saisie revient', 'saisies reviennent')} dans Comptages. Une sauvegarde est écrite avant.`;
+  if (!(await ask(text, 'Annuler la validation', `Annuler « ${inv.name} » ?`))) return;
+  try {
+    const r = await api(`/api/admin/inventories/${inv.id}/undo`, { json: {} });
+    toast(`Validation annulée · ${num(r.counts)} ${pl(r.counts, 'saisie', 'saisies')} de retour dans Comptages`, 'good');
+    S.products = [];
+    INV.current = null;
+    loadInventory();
+    loadCounts(true);
+    loadStats();
+  } catch (e) { fail(e); }
+}
+
 // ---------------------------------------------------------------- products
 async function loadProducts() {
   try {
@@ -1035,7 +1265,7 @@ async function buildProductsTable() {
       { title: 'Code(s)-barres', field: 'barcode', width: 180, editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => `<span class="code">${esc((c.getValue() || '').replace(/\|/g, ' · '))}</span>` },
       { title: 'Prix', field: 'price', width: 100, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => price3(c.getValue()), ...NUM_FILTER },
       { title: 'Unité', field: 'unit', width: 92, editor: 'input', cssClass: 'editable', headerFilter: 'input' },
-      { title: 'Attendu', field: 'stock', width: 110, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => num(c.getValue()), ...NUM_FILTER },
+      { title: 'Stock', field: 'stock', width: 110, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => num(c.getValue()), ...NUM_FILTER },
       { title: 'Saisies', field: 'entries', width: 108, hozAlign: 'right', sorter: 'number', ...NUM_FILTER },
       {
         title: 'Infos compl.', field: 'extra', minWidth: 140, headerSort: false, headerFilter: 'input',
@@ -1119,7 +1349,7 @@ async function previewImport(file) {
   try {
     preview = await api('/api/admin/products/preview', { body: file, headers: { 'Content-Type': 'text/csv' } });
   } catch (e) { $('p-file').value = ''; return fail(e); }
-  const labels = { code: 'Code *', designation: 'Désignation', barcode: 'Code-barres', price: 'Prix', unit: 'Unité', stock: 'Stock attendu' };
+  const labels = { code: 'Code *', designation: 'Désignation', barcode: 'Code-barres', price: 'Prix', unit: 'Unité', stock: 'Stock' };
   $('i-file').textContent = `« ${file.name} »`;
   $('i-meta').textContent = `${num(preview.rowCount)} lignes · ${preview.headers.length} colonnes · ${preview.encoding} · « ${preview.delimiter === '\t' ? 'TAB' : preview.delimiter} »`;
   $('i-map').innerHTML = preview.fields
@@ -1419,10 +1649,12 @@ const cmd = (g, ic, t, run, sub = '') => ({ g, ic, t, run, sub });
 function commands() {
   return [
     cmd('Aller à', 'counts', 'Comptages', () => switchTab('counts')),
-    cmd('Aller à', 'summary', 'Synthèse', () => switchTab('summary')),
+    cmd('Aller à', 'summary', 'Contrôle du comptage', () => switchTab('summary')),
+    cmd('Aller à', 'stock', 'Inventaire validé (stock actuel)', () => switchTab('inventory')),
     cmd('Aller à', 'products', 'Articles', () => switchTab('products')),
     cmd('Aller à', 'grid', 'Zones · avancement', () => { switchTab('areas'); setZoneView('board'); }),
     cmd('Aller à', 'settings', 'Paramètres', () => switchTab('settings')),
+    cmd('Actions', 'check', 'Valider l\'inventaire', () => { switchTab('inventory'); openValidate(); }),
     cmd('Actions', 'plus', 'Nouvelle saisie', () => { switchTab('counts'); openAdd(); }),
     cmd('Actions', 'products', 'Nouvel article', () => { switchTab('products'); openAddProduct(); }),
     cmd('Actions', 'upload', 'Importer un fichier CSV d\'articles', () => { switchTab('products'); $('p-file').click(); }),
@@ -1432,8 +1664,8 @@ function commands() {
     cmd('Filtres', 'copy', 'Comptages : doublons', () => countsChip('c-dups')),
     cmd('Filtres', 'value', 'Comptages : ventes', () => countsChip('c-sales')),
     cmd('Filtres', 'pen', 'Comptages : saisies modifiées', () => countsChip('c-edited')),
-    cmd('Filtres', 'eye', 'Synthèse : articles non comptés', () => summaryView('product', 'uncounted')),
-    cmd('Filtres', 'areas', 'Synthèse : zones non commencées', () => summaryView('area', 'uncounted')),
+    cmd('Filtres', 'eye', 'Contrôle : articles non comptés', () => summaryView('product', 'uncounted')),
+    cmd('Filtres', 'areas', 'Contrôle : zones non commencées', () => summaryView('area', 'uncounted')),
     cmd('Filtres', 'filter-x', 'Effacer les filtres des comptages', () => { switchTab('counts'); resetCountsFilters(); }),
     cmd('Affichage', 'moon', 'Changer de thème (auto / clair / sombre)', cycleTheme),
   ];
@@ -1629,6 +1861,20 @@ function bind() {
   let ss;
   $('s-search').addEventListener('input', () => { clearTimeout(ss); ss = setTimeout(applySummaryFilter, 200); });
 
+  // inventory
+  $('io-validate').addEventListener('click', openValidate);
+  $('io-flags').addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) goFix(b.dataset.go); });
+  $('v-pick').addEventListener('change', () => showInventory(Number($('v-pick').value)));
+  $('v-filter').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (b) setInventoryFilter(b.dataset.f); });
+  let vs;
+  $('v-search').addEventListener('input', () => { clearTimeout(vs); vs = setTimeout(applyInventoryFilter, 200); });
+  $('v-reset').addEventListener('click', () => {
+    $('v-search').value = '';
+    tables.inventory?.clearHeaderFilter();
+    setInventoryFilter('all');
+  });
+  $('v-undo').addEventListener('click', undoInventory);
+
   // products
   $('p-file').addEventListener('change', (e) => e.target.files[0] && previewImport(e.target.files[0]));
   $('i-map').addEventListener('change', () => {
@@ -1695,7 +1941,7 @@ function bind() {
   $('f-reset').addEventListener('submit', async (e) => {
     e.preventDefault();
     if ($('reset-confirm').value.trim().toUpperCase() !== 'SUPPRIMER') return toast('Tapez SUPPRIMER pour confirmer', 'bad');
-    if (!(await ask('Tous les comptages seront effacés. Une sauvegarde est écrite avant.', 'Tout effacer', 'Nouvel inventaire ?'))) return;
+    if (!(await ask('Les saisies pas encore validées seront effacées. Les inventaires validés restent. Une sauvegarde est écrite avant.', 'Tout effacer', 'Abandonner le comptage en cours ?'))) return;
     try {
       const r = await api('/api/admin/reset-counts', { json: { confirm: 'SUPPRIMER' } });
       $('reset-confirm').value = '';

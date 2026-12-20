@@ -65,6 +65,44 @@ const migrations = [
   CREATE INDEX idx_counts_counter ON counts(counter);
   CREATE INDEX idx_counts_deleted ON counts(deleted_at);
   `,
+  // Validated inventories: a snapshot of every product's stock, taken from the counts.
+  // Validated counts stay in the counts table, tagged with their inventory_id.
+  `
+  CREATE TABLE inventories (
+    id           INTEGER PRIMARY KEY,
+    name         TEXT NOT NULL,
+    validated_at TEXT NOT NULL,
+    uncounted    TEXT NOT NULL,              -- 'zero' or 'keep': what happened to products without a count
+    products     INTEGER NOT NULL DEFAULT 0, -- lines in the snapshot
+    counted      INTEGER NOT NULL DEFAULT 0, -- products with at least one count
+    entries      INTEGER NOT NULL DEFAULT 0,
+    unknown      INTEGER NOT NULL DEFAULT 0, -- entries with an unknown barcode (not in the stock)
+    qty          REAL NOT NULL DEFAULT 0,
+    value        REAL NOT NULL DEFAULT 0,
+    backup       TEXT NOT NULL DEFAULT ''
+  );
+
+  CREATE TABLE inventory_lines (
+    id           INTEGER PRIMARY KEY,
+    inventory_id INTEGER NOT NULL REFERENCES inventories(id) ON DELETE CASCADE,
+    product_id   INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    code         TEXT NOT NULL,              -- product data copied, so the snapshot never changes
+    designation  TEXT NOT NULL DEFAULT '',
+    barcode      TEXT NOT NULL DEFAULT '',
+    unit         TEXT NOT NULL DEFAULT '',
+    price        REAL,
+    counted      INTEGER NOT NULL,           -- 1 when the product had at least one count
+    qty          REAL,                       -- counted net (counted − sold), NULL when not counted
+    sold         REAL NOT NULL DEFAULT 0,
+    entries      INTEGER NOT NULL DEFAULT 0,
+    prev_stock   REAL,                       -- products.stock before the validation
+    stock        REAL                        -- products.stock after the validation
+  );
+  CREATE INDEX idx_inventory_lines_inv ON inventory_lines(inventory_id);
+
+  ALTER TABLE counts ADD COLUMN inventory_id INTEGER REFERENCES inventories(id);
+  CREATE INDEX idx_counts_inventory ON counts(inventory_id);
+  `,
 ];
 
 function migrate() {
