@@ -18,3 +18,10 @@ test('a zone / location column is recognised in the product file', () => {
   assert.equal(suggestMapping(['Code article', 'Désignation', 'EAN', 'Prix', 'Unité', 'Stock', 'Fournisseur', 'Famille']).zone, -1);
   assert.equal(suggestMapping(['Code barre', 'Observations', 'Désignation courte', 'Prix de vente TTC']).zone, -1);
 });
+
+test('several zones per product, separated by |', async () => {
+  const { splitZones, cleanZones } = await import('../server/csv.js');
+  assert.deepEqual(splitZones(' Rayon 1 | réserve |Réserve||'), ['Rayon 1', 'réserve']);
+  assert.equal(cleanZones(['A', 'a', ' B ']), 'A|B');
+  assert.equal(cleanZones(''), '');
+});

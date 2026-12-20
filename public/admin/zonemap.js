@@ -151,9 +151,12 @@ async function zmLoad() {
   try {
     const [m] = await Promise.all([api('/api/admin/map'), zmLoadStats(), S.areas.length ? null : loadAreas()]);
     if (ZM.editing && ZM.dirty) return;
+    const selKey = !ZM.editing && ZM.sel && ZM.sel.key;
     ZM.map = fromServer(m);
     ZM.planned = new Map(Object.entries(m.planned || {}).map(([k, v]) => [Number(k), v]));
-    ZM.prod.data = null; // product list fetched again for the selected zone
+    // the selected zone stays selected (same shape, new object); its products are fetched again
+    ZM.sel = selKey ? ZM.map.zones.find((z) => z.key === selKey) || null : ZM.editing ? ZM.sel : null;
+    Object.assign(ZM.prod, { data: null, loading: false, seq: (ZM.prod.seq || 0) + 1 });
     zmCache = new WeakMap();
     ZM.loaded = true;
     ZM.dirty = false;
@@ -181,9 +184,10 @@ async function zmRefresh() {
 // ---------------------------------------------------------------- products of the selected zone (view)
 /** Fetch the products of a zone: planned there by the import, counted there, or both. */
 async function zmLoadProducts(areaId, quiet = false) {
+  const seq = ZM.prod.seq;
   try {
     const data = await api(`/api/admin/map/areas/${areaId}/products`);
-    if (ZM.prod.area !== areaId) return;
+    if (ZM.prod.area !== areaId || ZM.prod.seq !== seq) return; // another zone, or the map was reloaded meanwhile
     ZM.prod.data = data;
     ZM.prod.err = '';
   } catch (e) {
@@ -195,10 +199,11 @@ function zmWantProducts(z) {
   if (!z || !z.area_id) return;
   if (ZM.prod.area === z.area_id && (ZM.prod.data || ZM.prod.loading)) return;
   Object.assign(ZM.prod, { area: z.area_id, data: null, q: '', filter: 'all', err: '', loading: true });
+  const seq = ZM.prod.seq;
   zmLoadProducts(z.area_id).finally(() => {
-    if (ZM.prod.area !== z.area_id) return;
+    if (ZM.prod.area !== z.area_id || ZM.prod.seq !== seq) return;
     ZM.prod.loading = false;
-    if (!ZM.editing && ZM.sel === z) zmRenderProducts();
+    if (!ZM.editing && ZM.sel && ZM.sel.area_id === z.area_id) zmRenderProducts();
   });
 }
 const PROD_FILTERS = [
@@ -207,26 +212,38 @@ const PROD_FILTERS = [
   ['todo', 'À compter', (r) => r.planned && !r.entries],
   ['extra', 'Hors liste', (r) => r.entries > 0 && !r.planned],
 ];
-function zmProductsCard() {
-  return `<section class="zm-card zm-prods" id="zm-prods">${zmProductsInner()}</section>`;
+/** Panel under the map with the products of the selected zone (3D view only). */
+function zmProdPanel(z) {
+  const panel = $('zm-prodpanel');
+  if (!panel) return;
+  const show = !!(z && z.area_id && !ZM.editing);
+  if (panel.hidden === show) {
+    panel.hidden = !show;
+    zmDraw(); // the map got smaller or bigger
+  }
+  if (!show) return;
+  zmWantProducts(z);
+  $('zm-prods').innerHTML = zmProductsInner(z);
 }
-function zmProductsInner() {
+function zmProductsInner(z = ZM.sel) {
   const P = ZM.prod;
-  const head = (n) => `<h4>Articles${n !== undefined ? ` <span class="muted">${num(n)}</span>` : ''}</h4>`;
-  if (P.err) return head() + `<p class="muted small">${esc(P.err)}</p>`;
-  if (!P.data) return head() + `<p class="muted small">Chargement…</p>`;
+  const name = P.data ? P.data.area.name : z ? z.name : '';
+  const head = (extra = '') =>
+    `<div class="zm-ph"><h4>Articles <span class="zm-ph-zone">${esc(name)}</span>${P.data ? ` <span class="muted">${num(P.data.rows.length)}</span>` : ''}</h4>${extra}` +
+    `<button class="icon-btn" data-act="unsel" title="Fermer (Échap)">${icon('x')}</button></div>`;
+  if (P.err) return head() + `<p class="muted small zm-pempty">${esc(P.err)}</p>`;
+  if (!P.data) return head() + `<p class="muted small zm-pempty">Chargement…</p>`;
   const rows = P.data.rows;
   if (!rows.length) {
-    return head(0) + `<p class="muted small">Aucun article compté dans cette zone pour l'instant.</p>` +
-      `<p class="muted small">Pour voir ici les articles rangés dans cette zone avant le comptage, importez le fichier d'articles avec une colonne « Zone » (ou « Emplacement ») qui contient le nom de la zone : <b>${esc(P.data.area.name)}</b>${P.data.area.code ? ` ou son code <b>${esc(P.data.area.code)}</b>` : ''}.</p>`;
+    return head() + `<div class="zm-pempty"><p class="muted small">Aucun article dans cette zone pour l'instant.</p>` +
+      `<p class="muted small">Un article apparaît ici quand il est compté dans cette zone, et y reste après la validation de l'inventaire. On peut aussi donner ses zones dans Articles › Zones, ou dans une colonne « Zone » du fichier importé : <b>${esc(P.data.area.name)}</b>${P.data.area.code ? ` ou le code <b>${esc(P.data.area.code)}</b>` : ''}.</p></div>`;
   }
   const hasPlan = P.data.planned > 0;
   const filters = PROD_FILTERS.filter(([k]) => hasPlan || k === 'all' || k === 'counted').map(([k, label, fn]) => [k, label, rows.filter(fn).length]);
   if (!filters.some(([k]) => k === P.filter)) P.filter = 'all';
-  return head(rows.length) +
-    (hasPlan ? '' : `<p class="muted small">Articles comptés ici. Avec une colonne « Zone » dans le fichier d'articles, ceux qui restent à compter apparaissent aussi.</p>`) +
+  return head(
     `<div class="zm-pseg">${filters.map(([k, label, n]) => `<button data-pf="${k}" class="${P.filter === k ? 'active' : ''}${k === 'extra' && n ? ' warn' : ''}"${!n && k !== 'all' ? ' disabled' : ''}>${label} <b>${num(n)}</b></button>`).join('')}</div>` +
-    `<div class="zm-zsearch">${icon('search')}<input id="zm-pq" placeholder="Rechercher un article" value="${esc(P.q)}" autocomplete="off"></div>` +
+    `<div class="zm-zsearch">${icon('search')}<input id="zm-pq" placeholder="Rechercher un article" value="${esc(P.q)}" autocomplete="off"></div>`) +
     `<div class="zm-plist" id="zm-plist">${zmProductRows()}</div>`;
 }
 function zmProductRows() {
@@ -235,21 +252,31 @@ function zmProductRows() {
   const ok = matches(P.q);
   const hasPlan = P.data.planned > 0;
   const list = P.data.rows.filter((r) => fn(r) && ok(`${r.designation || ''} ${r.code || ''} ${r.barcode || ''}`));
-  if (!list.length) return `<p class="muted small">Aucun article ne correspond.</p>`;
-  const MAX = 200;
-  return list.slice(0, MAX).map((r) => {
-    const known = r.id !== null && r.id !== undefined;
-    const unit = r.unit ? ` ${esc(r.unit)}` : '';
+  if (!list.length) return `<p class="muted small zm-pempty">Aucun article ne correspond.</p>`;
+  const MAX = 300;
+  const has = (v) => v !== null && v !== undefined;
+  const body = list.slice(0, MAX).map((r) => {
+    const known = has(r.id);
+    const unit = r.unit ? ` <small>${esc(r.unit)}</small>` : '';
     const notes = [];
     if (!known) notes.push('<span class="warn-t">code-barres inconnu</span>');
-    if (known && hasPlan && r.entries && !r.planned) notes.push('<span class="warn-t" title="Compté ici, mais le fichier d\'articles le range dans une autre zone (ou nulle part)">hors liste</span>');
+    const zs = splitZones(r.zone);
+    const others = zs.filter((zn) => { const a = areaOfZone(zn); return !a || a.id !== P.data.area.id; });
+    if (known && hasPlan && r.entries && !r.planned) {
+      notes.push(`<span class="warn-t" title="Compté ici, mais ses zones (Articles › Zones) ne comprennent pas celle-ci">${zs.length ? `prévu dans ${esc(zs.join(', '))}` : 'hors liste'}</span>`);
+    } else if (r.planned && others.length) notes.push(`<span title="L'article est aussi rangé dans ces zones">aussi dans ${esc(others.join(', '))}</span>`);
     if (r.elsewhere) notes.push(`<span class="warn-t" title="Pas encore compté ici, mais compté dans une autre zone">compté dans ${esc(r.elsewhere.split(',').join(', '))}</span>`);
-    return `<button class="zm-prow${r.entries ? '' : ' todo'}" ${known ? `data-pid="${r.id}"` : `data-bc="${esc(r.barcode || '')}"`} title="${known ? 'Détail de l\'article' : 'Voir les saisies de ce code-barres'}">` +
-      `<span class="grow"><b>${esc(known ? r.designation || r.code : r.barcode)}</b>` +
-      `<small>${[known ? `<span class="code">${esc(r.code)}</span>` : '', ...notes].filter(Boolean).join(' · ')}</small></span>` +
-      `<span class="zm-pnum">${r.entries ? `<b>${num(r.qty)}${unit}</b>` : '<em>à compter</em>'}` +
-      `${r.planned && r.stock !== null && r.stock !== undefined ? `<small>attendu ${num(r.stock)}</small>` : r.entries ? `<small>${num(r.entries)} ${pl(r.entries, 'saisie', 'saisies')}</small>` : ''}</span></button>`;
-  }).join('') + (list.length > MAX ? `<p class="muted small">+ ${num(list.length - MAX)} autres · affinez la recherche</p>` : '');
+    return `<tr class="${r.entries ? '' : 'todo'}" ${known ? `data-pid="${r.id}"` : `data-bc="${esc(r.barcode || '')}"`} title="${known ? 'Détail de l\'article' : 'Voir les saisies de ce code-barres'}">` +
+      `<td class="zm-pname"><b>${esc(known ? r.designation || r.code : r.barcode)}</b>${known ? `<span class="code">${esc(r.code)}</span>` : ''}</td>` +
+      `<td class="zm-pnotes">${notes.join(' ')}</td>` +
+      `<td class="num">${r.entries ? `<b>${num(r.qty)}</b>${unit}` : '<em>à compter</em>'}</td>` +
+      `<td class="num">${r.entries ? num(r.entries) : ''}</td>` +
+      `<td class="num">${has(r.last_qty) ? num(r.last_qty) : ''}</td>` +
+      `<td class="num" title="${zs.length > 1 ? 'Stock total, toutes zones' : ''}">${has(r.stock) ? num(r.stock) : ''}</td></tr>`;
+  }).join('');
+  return `<table class="zm-ptable"><thead><tr><th>Article</th><th></th><th class="num">Compté</th><th class="num">Saisies</th>` +
+    `<th class="num" title="Quantité trouvée dans cette zone au dernier inventaire validé">Dernier inv.</th><th class="num" title="Stock de l'article (toutes zones)">Stock</th></tr></thead><tbody>${body}</tbody></table>` +
+    (list.length > MAX ? `<p class="muted small zm-pempty">+ ${num(list.length - MAX)} autres · affinez la recherche</p>` : '');
 }
 /** Redraw only the product card (keeps the search box focused). */
 function zmRenderProducts() {
@@ -1332,12 +1359,13 @@ function floorStats(f) {
 function zmSide() {
   const side = $('zm-side');
   if (!side) return;
-  if (ZM.editing) return editSide(side);
-  if (!ZM.map.floors.length) { side.innerHTML = ''; return; }
+  if (ZM.editing) { zmProdPanel(null); return editSide(side); }
+  if (!ZM.map.floors.length) { side.innerHTML = ''; zmProdPanel(null); return; }
   const focused = document.activeElement && document.activeElement.id === 'zm-pq';
   const caret = focused ? document.activeElement.selectionStart : 0;
   const scroll = [side.scrollTop, $('zm-plist') ? $('zm-plist').scrollTop : 0];
   zmSideView(side);
+  zmProdPanel(ZM.sel);
   side.scrollTop = scroll[0];
   if ($('zm-plist')) $('zm-plist').scrollTop = scroll[1];
   if (focused && $('zm-pq')) { $('zm-pq').focus(); $('zm-pq').setSelectionRange(caret, caret); }
@@ -1362,8 +1390,6 @@ function zmSideView(side) {
           `<button class="btn primary block" data-act="counts">${icon('counts')}Voir les saisies</button>`
         : '<p class="muted small">Aucune saisie dans cette zone pour l\'instant.</p>') +
       `</section>`;
-    zmWantProducts(z);
-    html += zmProductsCard();
   }
   html +=
     `<section class="zm-card"><h4>Niveaux</h4>` +
@@ -1881,7 +1907,9 @@ function zmBind() {
 
   $('zm-floors').addEventListener('click', (e) => { const b = e.target.closest('[data-floor]'); if (b) focusFloor(b.dataset.floor); });
   $('zm-side').addEventListener('click', onSideClick);
-  $('zm-side').addEventListener('input', (e) => {
+  $('zm-prodpanel').addEventListener('click', onSideClick);
+  new ResizeObserver(() => zmDraw()).observe($('zm-stage'));
+  $('zm-prodpanel').addEventListener('input', (e) => {
     if (e.target.id !== 'zm-pq') return;
     ZM.prod.q = e.target.value;
     $('zm-plist').innerHTML = zmProductRows();

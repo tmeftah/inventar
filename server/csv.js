@@ -102,6 +102,18 @@ export const FIELDS = {
   zone: ['zone', 'zones', 'emplacement', 'localisation', 'location', 'lieu', 'lieustockage', 'rayon', 'secteur', 'allee', 'aisle', 'area', 'bin', 'casier', 'lagerort', 'lagerplatz', 'standort', 'regal'],
 };
 
+/** A product may be kept in several zones: "Rayon 1|Réserve". Trimmed, without duplicates, at most 500 characters. */
+export function splitZones(v) {
+  const seen = new Set();
+  const out = [];
+  for (const z of (Array.isArray(v) ? v : String(v ?? '').split('|')).map((x) => String(x).trim())) {
+    const k = zoneKey(z);
+    if (z && k && !seen.has(k)) { seen.add(k); out.push(z.slice(0, 100)); }
+  }
+  return out;
+}
+export const cleanZones = (v) => splitZones(v).join('|').slice(0, 500);
+
 /** Key used to match a product's zone with a zone of the app: no case, accents or punctuation differences. */
 export function zoneKey(s) {
   return String(s ?? '')

@@ -640,26 +640,55 @@ i.zm-prog > i { display: block; height: 100%; border-radius: 3px; background: va
 .danger-btn:hover { color: var(--bad); border-color: var(--danger-line); }
 .zm-hint.armed { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 .zm-hint b { font-weight: 800; }
-/* products of the selected zone */
-.zm-side > * { flex-shrink: 0; } /* the panel scrolls; its cards keep their height */
+/* products of the selected zone: panel under the map */
+.zm-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.zm-main .zm-stage { min-height: 260px; }
+.zm-prodpanel { flex: 0 0 40%; min-height: 200px; max-height: 420px; display: flex; flex-direction: column; border-radius: var(--r); background: var(--card); border: 1px solid var(--accent-line); box-shadow: var(--sh-1); overflow: hidden; }
+.zm-prods { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.zm-ph { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line); }
+.zm-ph h4 { margin: 0; font-size: 14px; font-weight: 800; display: flex; align-items: baseline; gap: 6px; margin-right: auto; }
+.zm-ph-zone { color: var(--accent); }
+.zm-ph .zm-zsearch { width: 240px; }
+.zm-ph .zm-zsearch input { height: 32px; }
+.zm-ph .icon-btn { width: 32px; height: 32px; box-shadow: none; }
+.zm-ph .icon-btn svg { width: 15px; height: 15px; }
 .zm-pseg { display: flex; flex-wrap: wrap; gap: 4px; }
-.zm-pseg button { font: inherit; font-size: 12px; font-weight: 700; height: 28px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--chip-text); cursor: pointer; }
+.zm-pseg button { font: inherit; font-size: 12px; font-weight: 700; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--chip-text); cursor: pointer; }
 .zm-pseg button b { font-variant-numeric: tabular-nums; margin-left: 2px; }
 .zm-pseg button:hover:not(:disabled) { color: var(--text); background: var(--hover); }
 .zm-pseg button.active { background: var(--sel); color: var(--text); border-color: var(--accent-line); }
 .zm-pseg button.warn:not(.active) { color: var(--warn-text); border-color: var(--warn-line); }
 .zm-pseg button:disabled { opacity: .45; cursor: default; }
-.zm-plist { display: flex; flex-direction: column; gap: 1px; max-height: 420px; overflow: auto; margin: 0 -6px; padding: 0 2px; }
-.zm-prow { font: inherit; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 5px 8px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--text); text-align: left; cursor: pointer; }
-.zm-prow:hover { background: var(--hover); border-color: var(--line); }
-.zm-prow .grow { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.zm-prow .grow b { font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.zm-prow .grow small { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.zm-prow .code { font-size: 11.5px; }
-.zm-pnum { flex: none; display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
-.zm-pnum b { font-size: 13.5px; font-weight: 760; font-variant-numeric: tabular-nums; }
-.zm-pnum em { font-style: normal; font-size: 12px; font-weight: 700; color: var(--muted); }
-.zm-pnum small { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.zm-plist { flex: 1; min-height: 0; overflow: auto; }
+.zm-pempty { padding: 12px 16px; margin: 0; }
+.zm-pempty p { margin: 0 0 6px; }
+.zm-ptable { width: 100%; border-collapse: collapse; font-size: 13px; }
+.zm-ptable th { position: sticky; top: 0; z-index: 1; background: var(--card); text-align: left; font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); padding: 7px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.zm-ptable td { padding: 6px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.zm-ptable .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; width: 1%; }
+.zm-ptable tbody tr { cursor: pointer; }
+.zm-ptable tbody tr:hover { background: var(--hover); }
+.zm-ptable td b { font-weight: 700; }
+.zm-ptable td small { color: var(--muted); }
+.zm-ptable td em { font-style: normal; font-size: 12px; font-weight: 700; color: var(--muted); }
+.zm-pname { max-width: 380px; }
+.zm-pname b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zm-pname .code { font-size: 11.5px; }
+.zm-pnotes { font-size: 12px; color: var(--muted); }
+.zm-pnotes > span { margin-right: 6px; }
+/* zones of a product: chips in Articles, and the picker */
+.zchips { display: flex; gap: 4px; overflow: hidden; }
+.zchip { flex: none; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--chip, var(--seg)); color: var(--text); border: 1px solid var(--line); }
+.zchip.unk { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-line); }
+.zonepop { width: 300px; display: flex; flex-direction: column; gap: 8px; }
+.zp-list { display: flex; flex-direction: column; max-height: 320px; overflow: auto; margin: 0 -4px; }
+.zp-list label { display: flex; flex-direction: row; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px; color: var(--text); user-select: none; }
+.zp-list label:hover, .zp-list label.on { background: var(--group); }
+.zp-list input { width: 16px; height: 16px; padding: 0; accent-color: var(--accent); cursor: pointer; }
+.zp-list label .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zp-list .lvl { font-size: 10.5px; }
+.zp-foot { display: flex; align-items: center; gap: 6px; }
+.zp-foot .muted { margin-right: auto; }
 .zm-delmap { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin: 2px 4px; color: var(--muted); }
 .zm-delmap svg { width: 14px; height: 14px; }
 .zm-delmap:hover { color: var(--bad); }

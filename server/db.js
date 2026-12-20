@@ -129,6 +129,12 @@ const migrations = [
   ALTER TABLE products ADD COLUMN zone TEXT NOT NULL DEFAULT '';
   CREATE INDEX idx_products_zone ON products(zone);
   `,
+  // Validation also sets each counted product's zones to where it was counted; the lines keep the zones
+  // before and after, so the export shows them and undoing the validation puts the old ones back.
+  `
+  ALTER TABLE inventory_lines ADD COLUMN prev_zone TEXT;
+  ALTER TABLE inventory_lines ADD COLUMN zone TEXT;
+  `,
 ];
 
 function migrate() {

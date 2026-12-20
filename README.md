@@ -89,7 +89,8 @@ All data is in `./data` (`inventar.db` plus `backups/`). The app also writes an 
    - Products are matched by **code**: re-importing updates existing products and adds new ones. A column mapped to “—” keeps its current values.
    - Several barcodes per product: separate them with `|`.
    - Other columns are kept as extra info.
-   - **Zone** (*Zone*, *Emplacement*, *Localisation*, *Rayon*, *Lagerort*…): where the product is kept, as the zone's name or code in Zones. Case, accents and punctuation don't matter (`outillage a main` = `Outillage à main`). The product then appears in that zone on the Plan 3D before anyone counts it. After the import, a message lists the zone names of the file that match no zone. The zone can also be typed in the *Zone* column of Products.
+   - **Zones** (*Zone*, *Emplacement*, *Localisation*, *Rayon*, *Lagerort*…): where the product is kept, as the zone's name or code in Zones. Several zones are separated by `|` (`Rayon 1|Réserve`). Case, accents and punctuation don't matter (`outillage a main` = `Outillage à main`). The product then appears in those zones on the Plan 3D before anyone counts it. After the import, a message lists the zone names of the file that match no zone.
+   - In Products, double-click a *Zones* cell to tick the zones of a product (several allowed). Names that match no zone are shown in amber. Renaming a zone renames it in the products too.
    - If Excel has turned barcodes into `4.00638E+12`, the preview warns you: format the column as *Text* and export again.
 2. **Admin → Areas:** add the areas, one per line.
 3. **Admin → Settings:** set the counter access code and share the phone URL.
@@ -126,7 +127,9 @@ All data is in `./data` (`inventar.db` plus `backups/`). The app also writes an 
     - a snapshot of every product is kept: stock, price, value, net count, sales, stock before and difference. Later changes to products do not alter it;
     - the entries are archived with the inventory and *Comptages* is empty again, ready for the next count. The stock just validated becomes the expected stock (*Attendu*) of that next count.
 
-    The **Inventaire** tab shows the current inventory: value, quantity and one line per product, filterable by *Comptés*, *Non comptés* and *Écarts* (stock changed). Earlier inventories are in the list at the top left. Each one exports to Excel or CSV. *Annuler la validation* (latest inventory only) puts back the stocks from before and returns its entries to *Comptages*. Phones keep working during and after validation: entries that arrive after it start the next count.
+    The **Inventaire** tab shows the current inventory: value, quantity and one line per product, filterable by *Comptés*, *Non comptés* and *Écarts* (stock changed). Earlier inventories are in the list at the top left. Each one exports to Excel or CSV. *Annuler la validation* (latest inventory only) puts back the stocks from before and returns its entries to *Comptages*.
+
+    **Zones follow the count:** validating also sets each counted product's zones to the zones where it was counted (net quantity above 0, largest first). The Plan 3D and Products show them there afterwards, ready for the next count. A product counted without a zone keeps its zones. The validation dialog says how many products change zone, and the inventory keeps the zones in its *Zones* column (also in the export). *Annuler la validation* puts the zones back too, except the ones changed by hand since. Phones keep working during and after validation: entries that arrive after it start the next count.
 12. **Abandon a count:** Settings → *Abandonner le comptage* deletes the entries not yet validated (after an automatic backup). Validated inventories, products and areas stay.
    Settings → *Delete all products* (or the bin in Products) empties the product list, after a backup. Counts are kept as unknown barcodes and are linked again when matching products are imported.
 
@@ -144,11 +147,11 @@ The map places the zones on the floors of the building. It is optional: zones wo
 
 Shapes without a zone are amber and dashed, marked *À assigner*. The banner at the top of the side panel counts them and *Suivante* goes to the next one. The map cannot be saved while one is left. A zone may have several shapes (on one or several floors).
 
-**Products of a zone:** click a zone in the 3D view. Its panel lists its products:
+**Products of a zone:** click a zone in the 3D view. Its products are listed in a panel under the map (× or Échap closes it):
 - the products counted there, with the quantity (net) and the number of entries;
-- with a *Zone* column in the product import, also the products expected there and not counted yet (*à compter*), with their expected stock. Hovering a zone shows how many products are expected in it.
+- the products whose zones include it (from the import, from Products, or from the last validation), not counted yet: *à compter*, with what the last validated inventory found in this zone (*Dernier inv.*) and the product's stock (all zones). *aussi dans …* names its other zones. Hovering a zone shows how many products are expected in it.
 
-The filters *Comptés*, *À compter* and *Hors liste* (counted here, but the import puts the product in another zone, or none) narrow the list, and the search box finds a product by name, code or barcode. *compté dans …* marks a product expected here that was counted in another zone. Click a product for its details, or an unknown barcode for its entries.
+The filters *Comptés*, *À compter* and *Hors liste* (counted here, but the product's zones don't include this one) narrow the list, and the search box finds a product by name, code or barcode. *compté dans …* marks a product expected here that was counted in another zone. Click a product for its details, or an unknown barcode for its entries.
 
 **Clear or delete:** *Vider* (floor card) removes the zones, walls and shelving of the floor shown (Ctrl+Z puts them back). *Supprimer tout le plan* deletes every floor at once, after a confirmation. Zones and their counts are never deleted by the map.
 

@@ -15,7 +15,7 @@ import {
   ADMIN_COOKIE,
   ADMIN_COOKIE_MAX_AGE,
 } from '../auth.js';
-import { readCsvBuffer, suggestMapping, inspectRows, parseNumber, cleanBarcodes, zoneKey, FIELDS } from '../csv.js';
+import { readCsvBuffer, suggestMapping, inspectRows, parseNumber, cleanBarcodes, zoneKey, splitZones, cleanZones, FIELDS } from '../csv.js';
 import { summary, buildWorkbook, summaryCsv } from '../reports.js';
 import inventoryRoutes from './inventory.js';
 import mapRoutes from './map.js';
@@ -87,6 +87,20 @@ const linkUnknownStmt = db.prepare(`
       SELECT 1 FROM products p
       WHERE p.code = counts.barcode OR ('|' || p.barcode || '|') LIKE ('%|' || counts.barcode || '|%'))`);
 const linkUnknown = () => linkUnknownStmt.run({ now: nowIso() }).changes;
+
+/** A zone was renamed: products kept in it follow (their zone is stored by name). */
+function renameProductZone(from, to) {
+  const k = zoneKey(from);
+  const upd = db.prepare('UPDATE products SET zone = ? WHERE id = ?');
+  let n = 0;
+  for (const p of db.prepare("SELECT id, zone FROM products WHERE zone <> ''").all()) {
+    const parts = splitZones(p.zone);
+    if (!parts.some((z) => zoneKey(z) === k)) continue;
+    upd.run(cleanZones(parts.map((z) => (zoneKey(z) === k ? to : z))), p.id);
+    n++;
+  }
+  return n;
+}
 
 function unknownProduct(reply, value) {
   return reply.code(400).send({ error: `Aucun article avec le code ou code-barres « ${value} »`, unknownProduct: true, value });
@@ -347,7 +361,7 @@ export default async function adminRoutes(app) {
             const v = (r[col[f]] ?? '').trim();
             if (f === 'price' || f === 'stock') rec[f] = parseNumber(v);
             else if (f === 'barcode') rec[f] = cleanBarcodes(v);
-            else if (f === 'zone') rec[f] = v.slice(0, 100);
+            else if (f === 'zone') rec[f] = cleanZones(v);
             else rec[f] = v.slice(0, 500);
           }
           const extra = {};
@@ -381,8 +395,8 @@ export default async function adminRoutes(app) {
           }
           const names = new Map();
           for (const r of rows) {
-            const z = (r[col.zone] || '').trim();
-            if (z && (r[col.code] || '').trim()) names.set(zoneKey(z), z);
+            if (!(r[col.code] || '').trim()) continue;
+            for (const z of splitZones(r[col.zone])) names.set(zoneKey(z), z);
           }
           const unknown = [...names].filter(([k]) => !known.has(k)).map(([, z]) => z);
           result.zones = { total: names.size, unknown: unknown.length, sample: unknown.slice(0, 5) };
@@ -398,7 +412,7 @@ export default async function adminRoutes(app) {
       if (q.productByCode.get(code)) return reply.code(409).send({ error: 'Ce code existe déjà' });
       const info = db
         .prepare('INSERT INTO products (code, designation, barcode, price, unit, stock, zone) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(code, str(b.designation, 500), cleanBarcodes(b.barcode), parseNumber(b.price), str(b.unit, 50), parseNumber(b.stock), str(b.zone, 100));
+        .run(code, str(b.designation, 500), cleanBarcodes(b.barcode), parseNumber(b.price), str(b.unit, 50), parseNumber(b.stock), cleanZones(b.zone));
       const linked = linkUnknown();
       bumpProductsVersion();
       return { ...q.productById.get(info.lastInsertRowid), linked };
@@ -443,7 +457,7 @@ export default async function adminRoutes(app) {
       if ('unit' in b) set.unit = str(b.unit, 50);
       if ('price' in b) set.price = parseNumber(b.price);
       if ('stock' in b) set.stock = parseNumber(b.stock);
-      if ('zone' in b) set.zone = str(b.zone, 100);
+      if ('zone' in b) set.zone = cleanZones(b.zone);
       if ('active' in b) set.active = b.active ? 1 : 0;
       const keys = Object.keys(set);
       if (keys.length) {
@@ -511,8 +525,12 @@ export default async function adminRoutes(app) {
       if ('active' in b) set.active = b.active ? 1 : 0;
       const keys = Object.keys(set);
       if (!keys.length) return { ok: true };
+      const before = db.prepare('SELECT name FROM areas WHERE id = ?').get(id);
       try {
-        db.prepare(`UPDATE areas SET ${keys.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...set, id });
+        db.transaction(() => {
+          db.prepare(`UPDATE areas SET ${keys.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...set, id });
+          if (before && set.name && set.name !== before.name) renameProductZone(before.name, set.name);
+        })();
       } catch (e) {
         if (String(e.code).startsWith('SQLITE_CONSTRAINT')) return reply.code(409).send({ error: 'Ce nom existe déjà' });
         throw e;

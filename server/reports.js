@@ -174,7 +174,7 @@ export function summaryCsv(by, opts) {
 // ------------------------------------------------------- validated inventory
 const INVENTORY_COLUMNS = [
   ['code', 'Code', 16], ['designation', 'Désignation', 40], ['barcode', 'Code-barres', 18], ['unit', 'Unité', 8],
-  ['stock', 'Stock', 11], ['price', 'Prix', 10], ['value', 'Valeur', 12], ['counted', 'Compté', 8],
+  ['zone', 'Zones', 24], ['stock', 'Stock', 11], ['price', 'Prix', 10], ['value', 'Valeur', 12], ['counted', 'Compté', 8],
   ['qty', 'Compté (net)', 11], ['sold', 'Ventes', 9], ['prev_stock', 'Stock avant', 11], ['diff', 'Écart', 11],
   ['entries', 'Saisies', 9],
 ];

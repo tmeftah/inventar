@@ -1,5 +1,5 @@
 import { db } from '../db.js';
-import { zoneKey } from '../csv.js';
+import { zoneKey, splitZones } from '../csv.js';
 
 // Zone map: the floors of the building and where each zone lies on them (metres).
 // The admin edits the whole map in the browser (drawing or DXF import) and saves it in one go:
@@ -33,10 +33,16 @@ const q = {
   areaKeys: db.prepare('SELECT id, name, code FROM areas'),
   productZones: db.prepare(`SELECT zone, COUNT(*) AS n FROM products WHERE active = 1 AND zone <> '' GROUP BY zone`),
   planned: db.prepare(`
-    SELECT id, code, designation, unit, price, stock FROM products
+    SELECT id, code, designation, unit, price, stock, zone FROM products
     WHERE active = 1 AND zone IN (SELECT value FROM json_each(?))`),
+  // what the latest validated inventory found in the zone
+  lastHere: db.prepare(`
+    SELECT c.product_id AS id, SUM(c.qty) AS qty FROM counts c
+    WHERE c.area_id = ? AND c.deleted_at IS NULL AND c.product_id IS NOT NULL
+      AND c.inventory_id = (SELECT MAX(id) FROM inventories)
+    GROUP BY c.product_id`),
   countedHere: db.prepare(`
-    SELECT c.product_id AS id, p.code, p.designation, p.unit, p.price, p.stock,
+    SELECT c.product_id AS id, p.code, p.designation, p.unit, p.price, p.stock, p.zone,
            CASE WHEN c.product_id IS NULL THEN c.barcode END AS barcode,
            SUM(c.qty) AS qty, COUNT(*) AS entries, GROUP_CONCAT(DISTINCT c.counter) AS counters, MAX(c.counted_at) AS last_at
     FROM counts c LEFT JOIN products p ON p.id = c.product_id
@@ -91,8 +97,8 @@ function plannedCounts() {
   const keys = areaKeyMap();
   const out = {};
   for (const r of q.productZones.all()) {
-    const id = keys.get(zoneKey(r.zone));
-    if (id) out[id] = (out[id] || 0) + r.n;
+    const ids = new Set(splitZones(r.zone).map((z) => keys.get(zoneKey(z))).filter(Boolean));
+    for (const id of ids) out[id] = (out[id] || 0) + r.n;
   }
   return out;
 }
@@ -113,13 +119,14 @@ export default function mapRoutes(adm) {
     const area = q.area.get(Number(req.params.id));
     if (!area) return reply.code(404).send({ error: 'Zone introuvable' });
     const keys = areaKeyMap();
-    const zones = q.productZones.all().map((r) => r.zone).filter((z) => keys.get(zoneKey(z)) === area.id);
+    const zones = q.productZones.all().map((r) => r.zone).filter((zs) => splitZones(zs).some((z) => keys.get(zoneKey(z)) === area.id));
     const rows = new Map();
     for (const p of q.planned.all(JSON.stringify(zones))) rows.set(p.id, { ...p, planned: true, qty: null, entries: 0 });
     for (const c of q.countedHere.all(area.id)) {
       const k = c.id ?? 'b:' + c.barcode;
       rows.set(k, { ...(rows.get(k) || { planned: false }), ...c, qty: Math.round(c.qty * 10000) / 10000 });
     }
+    for (const l of q.lastHere.all(area.id)) if (rows.has(l.id)) rows.get(l.id).last_qty = Math.round(l.qty * 10000) / 10000;
     const missing = [...rows.values()].filter((r) => r.planned && !r.entries).map((r) => r.id);
     if (missing.length) {
       for (const e of q.countedElsewhere.all(area.id, JSON.stringify(missing))) rows.get(e.id).elsewhere = e.areas;

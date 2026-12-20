@@ -1018,6 +1018,7 @@ function inventoryCols() {
     { title: 'Désignation', field: 'designation', minWidth: 170, ...TXT },
     { title: 'Code-barres', field: 'barcode', width: 140, formatter: (c) => `<span class="code">${esc((c.getValue() || '').replace(/\|/g, ' · '))}</span>`, ...TXT },
     { title: 'Unité', field: 'unit', width: 84, ...TXT },
+    { title: 'Zones', field: 'zone', width: 170, headerTooltip: 'Zones de l\'article après cette validation (où il a été compté)', formatter: (c) => zoneChips(c.getValue()), ...TXT },
     { ...numCol('Stock', 'stock', true), cssClass: 'inv-stock', formatter: (c) => { c.getElement().classList.toggle('neg', c.getValue() < 0); return num(c.getValue()); } },
     priceCol('Prix', 'price'),
     moneyCol('Valeur', 'value', true),
@@ -1169,6 +1170,10 @@ async function openValidate() {
     const names = c.negative_list.slice(0, 5).map((n) => `${esc(n.code)} (${num(n.qty)})`).join(', ') + (c.negative > 5 ? '…' : '');
     items.push(li('warn', 'alert', `<b>${num(c.negative)} ${pl(c.negative, 'article a', 'articles ont')} un total négatif</b>, plus de ventes que de comptages : ${names}. ${pl(c.negative, 'Son', 'Leur')} stock sera négatif.`, 'negative'));
   }
+  if (c.zoned) {
+    items.push(li('info', 'areas', `<b>${num(c.zoned)}</b> ${pl(c.zoned, 'article prend', 'articles prennent')} pour zones celles où ${pl(c.zoned, 'il a été compté', 'ils ont été comptés')}` +
+      (c.zone_changes ? ` (<b>${num(c.zone_changes)}</b> ${pl(c.zone_changes, 'change', 'changent')} de zone)` : '') + ` : le plan 3D et les articles les montreront là. Annuler la validation remet les zones d'avant.`));
+  }
   items.push(li('info', 'phone', c.last_sync
     ? `Dernière saisie reçue ${esc(rel(c.last_sync))}. Vérifiez que chaque téléphone a tout envoyé (pas de « ⚠ hors ligne » en haut de l'écran).`
     : 'Aucune saisie reçue des téléphones.'));
@@ -1200,6 +1205,7 @@ async function openValidate() {
       d.close('ok');
       toast(`Inventaire validé : ${num(inv.counted)} ${pl(inv.counted, 'article compté', 'articles comptés')}, valeur ${money(inv.value)}`, 'good');
       S.products = [];
+      if (typeof ZM !== 'undefined') ZM.loaded = false; // zones of the products changed
       INV.current = null;
       if (S.tab !== 'inventory') switchTab('inventory');
       loadInventory(inv.id);
@@ -1222,6 +1228,7 @@ async function undoInventory() {
     const r = await api(`/api/admin/inventories/${inv.id}/undo`, { json: {} });
     toast(`Validation annulée · ${num(r.counts)} ${pl(r.counts, 'saisie', 'saisies')} de retour dans Comptages`, 'good');
     S.products = [];
+    if (typeof ZM !== 'undefined') ZM.loaded = false; // zones of the products changed
     INV.current = null;
     loadInventory();
     loadCounts(true);
@@ -1269,7 +1276,13 @@ async function buildProductsTable() {
       { title: 'Prix', field: 'price', width: 100, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => price3(c.getValue()), ...NUM_FILTER },
       { title: 'Unité', field: 'unit', width: 92, editor: 'input', cssClass: 'editable', headerFilter: 'input' },
       { title: 'Stock', field: 'stock', width: 110, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => num(c.getValue()), ...NUM_FILTER },
-      { title: 'Zone', field: 'zone', width: 150, editor: 'input', headerFilter: 'input', cssClass: 'editable', tooltip: () => 'Zone où l\'article est rangé : son nom ou son code dans Zones. L\'article apparaît alors dans cette zone sur le plan 3D.' },
+      {
+        title: 'Zones', field: 'zone', width: 190, headerFilter: 'input', cssClass: 'editable',
+        headerTooltip: 'Zones où l\'article est rangé (double-clic pour choisir, plusieurs possibles). Mises à jour à la validation de l\'inventaire d\'après les zones de comptage. L\'article apparaît dans ces zones sur le plan 3D.',
+        headerFilterFunc: (term, value) => !term || norm(value).includes(norm(term)),
+        formatter: (c) => zoneChips(c.getValue()),
+        cellDblClick: (e, cell) => openZonePicker(cell),
+      },
       { title: 'Saisies', field: 'entries', width: 108, hozAlign: 'right', sorter: 'number', ...NUM_FILTER },
       {
         title: 'Infos compl.', field: 'extra', minWidth: 140, headerSort: false, headerFilter: 'input',
@@ -1299,6 +1312,93 @@ async function buildProductsTable() {
   t.on('dataFiltered', (f, rows) => updateProductsInfo(rows.length));
   watchMoves('products', t);
   return t;
+}
+
+// ------------------------------------------------------- zones of a product ("Rayon 1|Réserve")
+const zoneKey = (s) => norm(s).replace(/[^a-z0-9]+/g, ' ').trim();
+function splitZones(v) {
+  const seen = new Set();
+  return String(v ?? '').split('|').map((z) => z.trim()).filter((z) => { const k = zoneKey(z); if (!k || seen.has(k)) return false; seen.add(k); return true; });
+}
+/** The zone of Zones a product's zone name points to (by name, else by code). */
+function areaOfZone(z) {
+  const k = zoneKey(z);
+  return S.areas.find((a) => zoneKey(a.name) === k) || S.areas.find((a) => a.code && zoneKey(a.code) === k) || null;
+}
+function zoneChips(v) {
+  const zs = splitZones(v);
+  if (!zs.length) return '';
+  return `<span class="zchips" title="${esc(zs.join(' · '))}">${zs.map((z) => {
+    const ok = !S.areas.length || areaOfZone(z);
+    return `<span class="zchip${ok ? '' : ' unk'}"${ok ? '' : ` title="« ${esc(z)} » : aucune zone de ce nom dans Zones"`}>${esc(z)}</span>`;
+  }).join('')}</span>`;
+}
+
+// Picker of a product's zones: several can be ticked. Opened by a double click on the Zones cell.
+const ZP = { cell: null, sel: [], q: '', items: [] };
+function openZonePicker(cell) {
+  const p = cell.getRow().getData();
+  Object.assign(ZP, { cell, sel: splitZones(p.zone), q: '' });
+  ZP.first = new Set(ZP.sel.map(areaOfZone).filter(Boolean)); // ticked when opened: listed first
+  $('zp-title').textContent = `Zones · ${p.code}`;
+  $('zp-q').value = '';
+  renderZonePicker();
+  const pop = $('zonepop');
+  pop.hidden = false;
+  const r = cell.getElement().getBoundingClientRect();
+  const h = pop.offsetHeight, w = pop.offsetWidth;
+  pop.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+  pop.style.top = (r.bottom + 4 + h > innerHeight - 8 ? Math.max(8, r.top - h - 4) : r.bottom + 4) + 'px';
+  $('zp-q').focus();
+}
+const zpOn = (it) => ZP.sel.some((z) => (it.area ? areaOfZone(z) === it.area : zoneKey(z) === zoneKey(it.name)));
+function renderZonePicker() {
+  const tests = searchTests(ZP.q);
+  const unknown = ZP.sel.filter((z) => !areaOfZone(z)).map((z) => ({ name: z, area: null }));
+  const areas = S.areas.filter((a) => a.active || ZP.sel.some((z) => areaOfZone(z) === a))
+    .sort((a, b) => (ZP.first.has(b) ? 1 : 0) - (ZP.first.has(a) ? 1 : 0))
+    .map((a) => ({ name: a.name, area: a }));
+  ZP.items = [...unknown, ...areas].filter((it) => tests.every((t) => t(norm(`${it.name} ${it.area?.code || ''}`))));
+  $('zp-list').innerHTML = ZP.items.length
+    ? ZP.items.map((it, i) => `<label class="${zpOn(it) ? 'on' : ''}"><input type="checkbox" data-i="${i}" ${zpOn(it) ? 'checked' : ''}><span class="grow">${esc(it.name)}</span>` +
+        (it.area ? (it.area.code ? `<span class="lvl">${esc(it.area.code)}</span>` : '') : '<span class="warn-t" title="Aucune zone de ce nom dans Zones">inconnue</span>') + `</label>`).join('')
+    : `<p class="muted small">${S.areas.length ? 'Aucune zone ne correspond.' : 'Aucune zone : créez-en dans Zones › Gestion.'}</p>`;
+  $('zp-n').textContent = ZP.sel.length ? `${ZP.sel.length} ${pl(ZP.sel.length, 'zone', 'zones')}` : 'Aucune zone';
+}
+function toggleZone(it) {
+  if (zpOn(it)) ZP.sel = ZP.sel.filter((z) => (it.area ? areaOfZone(z) !== it.area : zoneKey(z) !== zoneKey(it.name)));
+  else ZP.sel.push(it.name);
+}
+function closeZonePicker(apply) {
+  const cell = ZP.cell;
+  $('zonepop').hidden = true;
+  ZP.cell = null;
+  if (!apply || !cell) return;
+  const value = ZP.sel.join('|');
+  if (value !== (cell.getValue() || '')) patchProduct(cell, { zone: value });
+}
+function bindZonePicker() {
+  $('zp-list').addEventListener('change', (e) => {
+    const it = ZP.items[Number(e.target.dataset.i)];
+    if (!it) return;
+    toggleZone(it);
+    renderZonePicker();
+  });
+  $('zp-q').addEventListener('input', (e) => { ZP.q = e.target.value; renderZonePicker(); });
+  $('zp-q').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeZonePicker(false); }
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    // with a search: tick/untick the first match; empty search: done
+    if (ZP.q.trim() && ZP.items[0]) { toggleZone(ZP.items[0]); ZP.q = ''; $('zp-q').value = ''; renderZonePicker(); }
+    else closeZonePicker(true);
+  });
+  $('zonepop').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeZonePicker(false); } });
+  $('zp-none').addEventListener('click', () => { ZP.sel = []; renderZonePicker(); });
+  $('zp-ok').addEventListener('click', () => closeZonePicker(true));
+  $('zp-cancel').addEventListener('click', () => closeZonePicker(false));
+  // a click elsewhere keeps the choice, like leaving a cell
+  document.addEventListener('mousedown', (e) => { if (ZP.cell && !$('zonepop').contains(e.target)) closeZonePicker(true); }, true);
 }
 
 async function patchProduct(cell, body) {
@@ -2012,4 +2112,5 @@ function bind() {
 
 bind();
 bindNew();
+bindZonePicker();
 api('/api/admin/me').then(start).catch(() => showLogin());

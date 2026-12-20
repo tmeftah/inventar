@@ -2,13 +2,16 @@ import path from 'node:path';
 import { db, nowIso, backupTo } from '../db.js';
 import { config } from '../config.js';
 import { inventoryWorkbook, inventoryCsv } from '../reports.js';
+import { splitZones, cleanZones, zoneKey } from '../csv.js';
 
 // Validating the count turns it into the current inventory:
 // - every product's net count (counted − sold) becomes its stock (products.stock);
 // - products without a count are set to 0 or keep their stock, as the admin chooses;
 // - a snapshot of every line is kept in inventory_lines, so the inventory never changes afterwards;
+// - each counted product's zones (products.zone) become the zones it was counted in, largest quantity first,
+//   so the zone map shows it there afterwards (a product counted without a zone keeps its zones);
 // - the validated counts are tagged with the inventory and leave the count in progress.
-// The latest validation can be undone: stocks go back to their old values and the counts come back.
+// The latest validation can be undone: stocks and zones go back to their old values and the counts come back.
 
 const OPEN = 'c.deleted_at IS NULL AND c.inventory_id IS NULL';
 const round = (n, d = 4) => (n === null || n === undefined ? null : Math.round(n * 10 ** d) / 10 ** d);
@@ -16,13 +19,21 @@ const round = (n, d = 4) => (n === null || n === undefined ? null : Math.round(n
 const q = {
   // Every active product, plus inactive ones that were counted anyway.
   totals: db.prepare(`
-    SELECT p.id, p.code, p.designation, p.barcode, p.unit, p.price, p.stock,
+    SELECT p.id, p.code, p.designation, p.barcode, p.unit, p.price, p.stock, p.zone,
            COUNT(c.id) AS entries, COALESCE(SUM(c.qty), 0) AS qty, COALESCE(-SUM(MIN(c.qty, 0)), 0) AS sold
     FROM products p
     LEFT JOIN counts c ON c.product_id = p.id AND ${OPEN}
     GROUP BY p.id
     HAVING p.active = 1 OR entries > 0
     ORDER BY p.code`),
+  // Zones where each product was counted (net quantity above 0), largest first.
+  countedZones: db.prepare(`
+    SELECT c.product_id AS id, a.name
+    FROM counts c JOIN areas a ON a.id = c.area_id
+    WHERE ${OPEN} AND c.product_id IS NOT NULL
+    GROUP BY c.product_id, c.area_id
+    HAVING SUM(c.qty) > 0
+    ORDER BY c.product_id, SUM(c.qty) DESC, a.sort, a.name`),
   open: db.prepare(`
     SELECT COUNT(*) AS entries,
            COALESCE(SUM(product_id IS NULL), 0) AS unknown,
@@ -32,9 +43,10 @@ const q = {
   insertInventory: db.prepare(`
     INSERT INTO inventories (name, validated_at, uncounted, backup) VALUES (@name, @validated_at, @uncounted, @backup)`),
   insertLine: db.prepare(`
-    INSERT INTO inventory_lines (inventory_id, product_id, code, designation, barcode, unit, price, counted, qty, sold, entries, prev_stock, stock)
-    VALUES (@inventory_id, @product_id, @code, @designation, @barcode, @unit, @price, @counted, @qty, @sold, @entries, @prev_stock, @stock)`),
+    INSERT INTO inventory_lines (inventory_id, product_id, code, designation, barcode, unit, price, counted, qty, sold, entries, prev_stock, stock, prev_zone, zone)
+    VALUES (@inventory_id, @product_id, @code, @designation, @barcode, @unit, @price, @counted, @qty, @sold, @entries, @prev_stock, @stock, @prev_zone, @zone)`),
   setStock: db.prepare('UPDATE products SET stock = ?, updated_at = ? WHERE id = ?'),
+  setZone: db.prepare('UPDATE products SET zone = ?, updated_at = ? WHERE id = ?'),
   tagCounts: db.prepare('UPDATE counts SET inventory_id = ? WHERE inventory_id IS NULL'),
   finish: db.prepare(`
     UPDATE inventories SET products = @products, counted = @counted, entries = @entries, unknown = @unknown,
@@ -49,14 +61,28 @@ const q = {
     UPDATE products SET stock = (SELECT l.prev_stock FROM inventory_lines l WHERE l.inventory_id = @id AND l.product_id = products.id),
            updated_at = @now
     WHERE id IN (SELECT product_id FROM inventory_lines WHERE inventory_id = @id AND product_id IS NOT NULL)`),
+  restoreZone: db.prepare(`
+    UPDATE products SET zone = (SELECT l.prev_zone FROM inventory_lines l WHERE l.inventory_id = @id AND l.product_id = products.id)
+    WHERE EXISTS (SELECT 1 FROM inventory_lines l WHERE l.inventory_id = @id AND l.product_id = products.id
+                    AND l.prev_zone IS NOT NULL AND l.zone = products.zone)`), // zones changed by hand since are kept
   untagCounts: db.prepare('UPDATE counts SET inventory_id = NULL WHERE inventory_id = ?'),
   liveIn: db.prepare('SELECT COUNT(*) AS n FROM counts WHERE inventory_id = ? AND deleted_at IS NULL'),
   deleteInventory: db.prepare('DELETE FROM inventories WHERE id = ?'),
 };
 
+/** Product id → its zones after validation ("A|B"), for the products counted in at least one zone. */
+function newZones() {
+  const m = new Map();
+  for (const r of q.countedZones.all()) m.set(r.id, m.has(r.id) ? `${m.get(r.id)}|${r.name}` : r.name);
+  for (const [id, z] of m) m.set(id, cleanZones(z));
+  return m;
+}
+const sameZones = (a, b) => splitZones(a).map(zoneKey).join('|') === splitZones(b).map(zoneKey).join('|');
+
 /** What validating now would do: shown to the admin before they confirm. */
 function check() {
   const rows = q.totals.all();
+  const zones = newZones();
   const open = q.open.get();
   const counted = rows.filter((r) => r.entries > 0);
   const uncounted = rows.filter((r) => r.entries === 0);
@@ -78,6 +104,9 @@ function check() {
     negative: negative.length,
     negative_list: negative.slice(0, 20),
     value: round(counted.reduce((s, r) => s + (r.price ? r.qty * r.price : 0), 0), 2),
+    // products that get their zones from the count, and how many of them change zone
+    zoned: zones.size,
+    zone_changes: rows.filter((r) => zones.has(r.id) && !sameZones(r.zone, zones.get(r.id))).length,
   };
 }
 
@@ -113,6 +142,7 @@ export default function inventoryRoutes(adm) {
       const open = q.open.get();
       const inv = q.insertInventory.run({ name, validated_at: now, uncounted, backup: path.basename(file) }).lastInsertRowid;
       const tot = { products: 0, counted: 0, qty: 0, value: 0 };
+      const zones = newZones();
       for (const r of q.totals.all()) {
         const isCounted = r.entries > 0;
         const qty = isCounted ? round(r.qty) : null;
@@ -131,8 +161,11 @@ export default function inventoryRoutes(adm) {
           entries: r.entries,
           prev_stock: r.stock,
           stock,
+          prev_zone: r.zone,
+          zone: zones.get(r.id) ?? r.zone,
         });
         if (stock !== r.stock) q.setStock.run(stock, now, r.id);
+        if (zones.has(r.id) && zones.get(r.id) !== r.zone) q.setZone.run(zones.get(r.id), now, r.id);
         tot.products++;
         if (isCounted) tot.counted++;
         if (stock !== null) {
@@ -195,6 +228,7 @@ export default function inventoryRoutes(adm) {
     const file = backupTo(path.join(config.backupDir, `before-undo-${stamp()}.db`));
     const res = db.transaction(() => {
       const restored = q.restoreStock.run({ id: inv.id, now: nowIso() }).changes;
+      q.restoreZone.run({ id: inv.id });
       const counts = q.liveIn.get(inv.id).n; // deleted entries come back too, but are not counted here
       q.untagCounts.run(inv.id);
       q.deleteInventory.run(inv.id);

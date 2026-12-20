@@ -320,6 +320,7 @@
         </div>
         <div class="zboard" id="zboard"></div>
         <div class="zmap" id="zmap" hidden>
+          <div class="zm-main">
           <div class="zm-stage" id="zm-stage">
             <canvas id="zm-canvas"></canvas>
             <div class="zm-bar">
@@ -353,6 +354,8 @@
               </div>
               <button class="link" id="zm-start-demo">Essayer avec la démo : quincaillerie sur 3 niveaux</button>
             </div>
+          </div>
+          <section class="zm-prodpanel" id="zm-prodpanel" hidden><div id="zm-prods" class="zm-prods"></div></section>
           </div>
           <aside class="zm-side" id="zm-side"></aside>
         </div>
@@ -463,7 +466,7 @@
         <label>Prix <input id="n-price" inputmode="decimal" placeholder="0,000"></label>
         <label>Stock <input id="n-stock" inputmode="decimal"></label>
       </div>
-      <label>Zone <input id="n-zone" list="n-zones" placeholder="nom ou code de la zone" autocomplete="off"></label>
+      <label>Zone <input id="n-zone" list="n-zones" placeholder="nom de la zone · plusieurs : Rayon 1|Réserve" autocomplete="off"></label>
       <datalist id="n-zones"></datalist>
       <p class="error" id="n-err"></p>
       <div class="row">
@@ -569,6 +572,14 @@
     <div class="pop-head"><b>Colonnes</b><button type="button" class="link" id="cp-reset">Réinitialiser</button></div>
     <p class="pop-hint">Cocher pour afficher. Glisser une ligne ici, ou un en-tête du tableau, pour changer l'ordre.</p>
     <div id="cp-list"></div>
+  </div>
+
+  <!-- Zones of a product (Articles › Zone): several can be ticked -->
+  <div id="zonepop" class="popover zonepop" hidden>
+    <div class="pop-head"><b id="zp-title">Zones</b><button type="button" class="link" id="zp-none">Aucune</button></div>
+    <div class="zm-zsearch"><svg><use href="#i-search"/></svg><input id="zp-q" placeholder="Rechercher une zone" autocomplete="off"></div>
+    <div id="zp-list" class="zp-list"></div>
+    <div class="zp-foot"><span class="muted small" id="zp-n"></span><button type="button" class="btn small-btn" id="zp-cancel">Annuler</button><button type="button" class="btn primary small-btn" id="zp-ok">OK</button></div>
   </div>
 
   <div id="toast" class="toast" hidden></div>
