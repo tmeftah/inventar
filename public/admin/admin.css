@@ -258,7 +258,8 @@ label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-
 }
 @keyframes pop { from { opacity: 0; transform: translate(-50%, 14px) scale(.96); } }
 #c-sel { font-weight: 650; font-size: 13px; margin-right: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-#c-sel b { color: #fff; }
+#c-sel b, .sb-count b { color: #fff; }
+.sb-count { font-weight: 650; font-size: 13px; margin-right: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sb-btn { font: inherit; font-weight: 650; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 14px; border: 0; border-radius: 11px; background: rgba(255,255,255,.08); color: #fff; cursor: pointer; transition: background .15s; }
 .sb-btn svg { width: 16px; height: 16px; }
 .sb-btn:hover:not(:disabled) { background: rgba(255,255,255,.16); }

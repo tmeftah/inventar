@@ -310,6 +310,7 @@
           </div>
           <span class="pill" id="z-info"></span>
           <span class="spacer"></span>
+          <button class="btn danger-btn" id="a-delete-all" hidden title="Supprimer toutes les zones (celles qui ont des comptages sont désactivées)"><svg><use href="#i-trash"/></svg>Tout supprimer</button>
           <button class="btn" id="zm-import" hidden title="Importer un plan DXF (AutoCAD, LibreCAD, DraftSight…)"><svg><use href="#i-upload"/></svg>Importer DXF</button>
           <button class="btn" id="zm-edit" hidden><svg><use href="#i-pen"/></svg>Modifier le plan</button>
           <button class="btn" id="zm-cancel" hidden>Annuler</button>
@@ -362,6 +363,11 @@
             <button class="btn primary block" id="a-add">Ajouter</button>
           </div>
           <div class="grid-card grow" title="Une zone avec des comptages est désactivée au lieu d'être supprimée"><div id="grid-areas" class="grid"></div></div>
+        </div>
+        <div class="selbar" id="a-selbar" hidden>
+          <span id="a-sel" class="sb-count"></span>
+          <button class="sb-btn danger" id="a-delete" title="Supprimer les zones sélectionnées"><svg><use href="#i-trash"/></svg>Supprimer</button>
+          <button class="sb-btn ghost" id="a-clear" title="Désélectionner (Échap)"><svg><use href="#i-x"/></svg></button>
         </div>
       </section>
 

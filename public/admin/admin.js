@@ -138,6 +138,9 @@ function tickBox(cell) {
   return box;
 }
 
+/** Keep a row's tick box in step with its selection (Maj+tick, header box, Échap…). */
+const syncTick = (row) => { const box = row.getElement().querySelector('.sel-col input'); if (box) box.checked = row.isSelected(); };
+
 // ------------------------------------------------------- column chooser
 // Hidden/visible columns and their order are remembered per table (and per summary view) in this browser.
 // Columns move by dragging their header, or in the « Colonnes » menu.
@@ -580,7 +583,6 @@ async function buildCountsTable() {
   t.on('dataFiltered', (filters, rows) => updateCountsInfo(rows.length));
   watchMoves('counts', t);
   t.on('rowSelectionChanged', updateSelection);
-  const syncTick = (row) => { const box = row.getElement().querySelector('.sel-col input'); if (box) box.checked = row.isSelected(); };
   t.on('rowSelected', syncTick);
   t.on('rowDeselected', syncTick);
   t.on('cellEditing', () => (S.editing = true));
@@ -1456,8 +1458,14 @@ async function buildAreasTable() {
     columnDefaults: { headerFilterPlaceholder: 'Filtrer…' },
     editTriggerEvent: 'dblclick',
     movableRows: false,
+    selectableRows: true,
+    selectableRowsRangeMode: 'click',
     rowFormatter: (row) => row.getElement().classList.toggle('r-deleted', !row.getData().active),
     columns: [
+      {
+        formatter: tickBox, titleFormatter: 'rowSelection', titleFormatterParams: { rowRange: 'active' },
+        width: 46, minWidth: 46, hozAlign: 'center', headerHozAlign: 'center', headerSort: false, resizable: false, cssClass: 'sel-col',
+      },
       { title: 'Ordre', field: 'sort', width: 96, sorter: 'number', editor: 'number', cssClass: 'editable' },
       { title: 'Nom', field: 'name', minWidth: 200, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
       { title: 'Code', field: 'code', width: 120, editor: 'input', cssClass: 'editable' },
@@ -1478,7 +1486,40 @@ async function buildAreasTable() {
     ],
   });
   t.on('cellEdited', (cell) => patchArea(cell, { [cell.getField()]: cell.getValue() }));
+  t.on('rowSelectionChanged', updateAreaSelection);
+  t.on('rowSelected', syncTick);
+  t.on('rowDeselected', syncTick);
   return t;
+}
+
+function updateAreaSelection() {
+  const n = tables.areas ? tables.areas.getSelectedData().length : 0;
+  $('a-selbar').hidden = n === 0 || S.zoneView !== 'manage';
+  $('a-sel').innerHTML = `<b>${n}</b> ${pl(n, 'zone', 'zones')}`;
+}
+
+/** Delete several zones, or all (ids = null). Zones with counts are only deactivated, so no count loses its zone. */
+async function deleteAreas(ids) {
+  const list = ids ? S.areas.filter((a) => ids.includes(a.id)) : S.areas;
+  if (!list.length) return toast('Aucune zone');
+  const withCounts = list.filter((a) => a.entries > 0).length;
+  const onMap = typeof ZM !== 'undefined' ? new Set(ZM.map.zones.map((z) => z.area_id)) : new Set();
+  const mapped = list.filter((a) => onMap.has(a.id)).length;
+  const text = [
+    `${list.length} ${pl(list.length, 'zone', 'zones')}.`,
+    withCounts ? `${withCounts} ${pl(withCounts, 'a des comptages : elle sera seulement désactivée', 'ont des comptages : elles seront seulement désactivées')} (les comptages gardent leur zone).` : '',
+    mapped ? `Les zones supprimées quittent aussi le plan 3D.` : '',
+  ].filter(Boolean).join('\n');
+  const all = !ids;
+  if (!(await ask(text, 'Supprimer', all ? 'Supprimer toutes les zones ?' : `Supprimer ${list.length} ${pl(list.length, 'zone', 'zones')} ?`, all ? { typed: 'SUPPRIMER' } : {}))) return;
+  try {
+    const r = await api('/api/admin/areas/delete', { json: all ? { all: true } : { ids } });
+    toast([r.deleted ? `${r.deleted} ${pl(r.deleted, 'zone supprimée', 'zones supprimées')}` : '', r.deactivated ? `${r.deactivated} ${pl(r.deactivated, 'désactivée', 'désactivées')} (comptages)` : ''].filter(Boolean).join(' · ') || 'Rien à supprimer', 'good');
+    if (tables.areas) tables.areas.deselectRow();
+    if (typeof ZM !== 'undefined') ZM.loaded = false; // the map lost the deleted zones' shapes
+    await loadAreas();
+    loadStats();
+  } catch (e) { fail(e); }
 }
 
 async function patchArea(cell, body) {
@@ -1581,6 +1622,8 @@ function setZoneView(view) {
   $('z-manage').hidden = view !== 'manage';
   $('zmap').hidden = view !== 'map';
   $('z-info').hidden = view !== 'board';
+  $('a-delete-all').hidden = view !== 'manage';
+  updateAreaSelection();
   zmEditBar();
   if (view === 'board') loadZoneBoard();
   else if (view === 'map') zmShow();
@@ -1839,6 +1882,7 @@ function bind() {
     if (e.key === 'Escape' && !$('colpop').hidden) return closeColumns();
     if (e.key === 'Delete' && S.tab === 'counts' && !S.editing && !document.querySelector('dialog[open]') && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) deleteSelected();
     if (e.key === 'Escape' && S.tab === 'counts' && !S.editing && !document.querySelector('dialog[open]')) tables.counts.deselectRow();
+    if (e.key === 'Escape' && S.tab === 'areas' && S.zoneView === 'manage' && tables.areas && !document.querySelector('dialog[open]')) tables.areas.deselectRow();
   });
 
   // summary
@@ -1923,6 +1967,9 @@ function bind() {
   });
 
   // areas
+  $('a-delete').addEventListener('click', () => deleteAreas(tables.areas.getSelectedData().map((a) => a.id)));
+  $('a-clear').addEventListener('click', () => tables.areas.deselectRow());
+  $('a-delete-all').addEventListener('click', () => deleteAreas(null));
   $('a-add').addEventListener('click', async () => {
     const names = $('a-names').value.split('\n').map((s) => s.trim()).filter(Boolean);
     if (!names.length) return;

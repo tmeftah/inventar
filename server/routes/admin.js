@@ -513,6 +513,24 @@ export default async function adminRoutes(app) {
       return { deleted: true };
     });
 
+    // Several zones at once: { ids: [...] } or { all: true }. Same rule as one zone: a zone with counts
+    // (in progress or validated) is deactivated, the others are deleted with their shapes on the map.
+    adm.post('/api/admin/areas/delete', async (req, reply) => {
+      const list = req.body?.all === true ? db.prepare('SELECT id FROM areas').all().map((r) => r.id) : ids(req.body?.ids);
+      if (!list.length) return reply.code(400).send({ error: 'Aucune zone sélectionnée' });
+      let deleted = 0;
+      let deactivated = 0;
+      const off = db.prepare('UPDATE areas SET active = 0 WHERE id = ?');
+      const del = db.prepare('DELETE FROM areas WHERE id = ?');
+      db.transaction(() => {
+        for (const id of list) {
+          if (q.areaCountRefs.get(id).n > 0) deactivated += off.run(id).changes;
+          else deleted += del.run(id).changes;
+        }
+      })();
+      return { deleted, deactivated };
+    });
+
     // ------------------------------------------------------------ settings
     adm.put('/api/admin/pin', async (req, reply) => {
       const pin = str(req.body?.pin, 32);
