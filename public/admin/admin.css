@@ -602,7 +602,7 @@ dialog.drawer[open] { display: flex; animation: drawin .32s var(--ease); }
 .zm-empty code, .d-dxf code { font: 700 12px var(--mono); padding: 1px 5px; border-radius: 4px; background: var(--sunk); }
 .zm-side { width: 300px; flex: none; display: flex; flex-direction: column; gap: 12px; overflow: auto; padding-bottom: 8px; }
 .zm-side:empty { display: none; }
-.zm-card { display: flex; flex-direction: column; gap: 9px; padding: 14px 16px; border-radius: var(--r); background: var(--card); border: 1px solid var(--line); box-shadow: var(--sh-1); animation: rise .3s var(--ease) both; }
+.zm-card { display: flex; flex-direction: column; gap: 9px; padding: 14px 16px; border-radius: var(--r); background: var(--card); border: 1px solid var(--line); box-shadow: var(--sh-1); }
 .zm-card h4 { margin: 0; font-size: 13px; font-weight: 800; display: flex; gap: 6px; }
 .zm-card p { margin: 0; line-height: 1.5; }
 .zm-card .zst { align-self: flex-start; }
@@ -637,9 +637,48 @@ i.zm-prog > i { display: block; height: 100%; border-radius: 3px; background: va
 .zm-lvl { width: 84px; }
 .zm-card input, .zm-card select { width: 100%; }
 .danger-btn:hover { color: var(--bad); border-color: var(--danger-line); }
-.zm-unplaced { display: flex; flex-wrap: wrap; gap: 6px; max-height: 260px; overflow: auto; }
-.zm-unplaced .chip { height: 30px; font: inherit; font-size: 12.5px; font-weight: 700; display: inline-flex; }
-.zm-unplaced .chip.on { color: var(--on-accent); border-color: var(--accent); background: var(--accent); }
+.zm-hint.armed { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.zm-hint b { font-weight: 800; }
+.zm-delmap { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin: 2px 4px; color: var(--muted); }
+.zm-delmap svg { width: 14px; height: 14px; }
+.zm-delmap:hover { color: var(--bad); }
+.zm-assigned, .zm-todo { font: inherit; display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border-radius: var(--r-s); text-align: left; cursor: pointer; color: var(--text); background: var(--sunk); border: 1px solid var(--line); }
+.zm-assigned:hover { border-color: var(--accent); }
+.zm-assigned .grow, .zm-todo .grow { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.zm-assigned b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zm-assigned small, .zm-todo small { font-size: 12px; color: var(--muted); font-weight: 600; }
+.zm-change { flex: none; font-size: 12.5px; font-weight: 800; color: var(--accent); }
+.zm-assigned.todo, .zm-todo { background: var(--warn-bg); border: 1px dashed var(--warn); color: var(--warn-text); }
+.zm-assigned.todo small, .zm-todo small { color: var(--warn-text); }
+.zm-assigned.todo .zm-change, .zm-todo .zm-change { color: var(--warn-text); text-decoration: underline; }
+.zm-todo { border-style: solid; border-color: var(--warn-line); box-shadow: var(--sh-1); }
+.zm-todo > svg { color: var(--warn); }
+.zm-kind { display: flex; }
+.zm-kind button { flex: 1; height: 30px; padding: 0 8px; }
+.zm-zsearch { position: relative; display: flex; align-items: center; }
+.zm-zsearch svg { position: absolute; left: 10px; width: 15px; height: 15px; color: var(--faint); pointer-events: none; }
+.zm-zsearch input { width: 100%; height: 36px; padding-left: 32px; }
+.zm-zlist { display: flex; flex-direction: column; gap: 2px; max-height: 330px; overflow: auto; margin: 0 -6px; padding: 0 2px; }
+.zm-zrow, .zm-as-item { font: inherit; font-size: 13px; font-weight: 650; display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 8px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.zm-zrow { cursor: grab; }
+.zm-zrow:hover, .zm-as-item:hover, .zm-as-item.on { background: var(--hover); border-color: var(--line); }
+.zm-zrow .grow, .zm-as-item .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zm-zrow.unplaced .grow { font-weight: 800; }
+.zm-zrow.cur, .zm-as-item.cur { background: var(--sel); }
+.zm-zrow.armed { background: var(--accent); color: var(--on-accent); }
+.zm-zrow.armed .zm-new { color: inherit; background: rgba(255, 255, 255, .2); }
+.zm-zrow svg, .zm-as-item svg { width: 15px; height: 15px; color: var(--accent); }
+.zm-zrow .lvl, .zm-as-item .lvl { min-width: 22px; height: 19px; font-size: 10.5px; }
+.zm-new { flex: none; font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 999px; color: var(--warn-text); background: var(--warn-bg); }
+.zm-assign { position: absolute; z-index: 4; width: 300px; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px; background: var(--card); border: 1px solid var(--accent-line); box-shadow: var(--sh-3); animation: rise .2s var(--ease); }
+.zm-as-head { display: flex; align-items: center; gap: 8px; }
+.zm-as-head b { flex: 1; font-size: 14px; }
+.zm-as-head .icon-btn { width: 28px; height: 28px; box-shadow: none; }
+.zm-as-head .icon-btn svg { width: 14px; height: 14px; }
+.zm-as-list { display: flex; flex-direction: column; gap: 2px; max-height: 280px; overflow: auto; }
+.zm-as-item .grow b { font-weight: 800; }
+.zm-as-foot { margin: 0; font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.zm-as-foot kbd { font-size: 10px; }
 .d-dxf { width: 980px; }
 .dx-cols { display: grid; grid-template-columns: 340px 1fr; gap: 20px; min-height: 0; }
 .dx-cols h4 { margin: 0 0 8px; font-size: 13px; font-weight: 800; }

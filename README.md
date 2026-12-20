@@ -133,13 +133,23 @@ All data is in `./data` (`inventar.db` plus `backups/`). The app also writes an 
 
 The map places the zones on the floors of the building. It is optional: zones work as before without it, and the phone app does not use it.
 
-**Draw** (*Modifier le plan*): the map turns to a top view of one floor. Tools (left, with their key): select **V**, zone rectangle **R**, zone polygon **P**, shelving **E**, wall **M**, floor outline **C**. Corners snap to 0.5 m and to existing corners (hold Alt to place freely, Shift for straight or 45° lines). Select a shape to move it, drag a corner to reshape it, double-click an edge to add a corner, right-click a corner to remove it, Delete to remove the shape, Ctrl+Z to undo. *Zones à placer* lists the zones not yet on the map: pick one, then draw it. A zone drawn with a new name creates that zone when the map is saved. Floors are added with **+** and named and numbered in the side panel (−1 basement, 0 ground floor, 1 first floor…). Nothing is stored until *Enregistrer le plan*.
+**Draw** (*Modifier le plan*): the map turns to a top view of one floor. Tools (left, with their key): select **V**, zone rectangle **R**, zone polygon **P**, shelving **E**, wall **M**, floor outline **C**. Corners snap to 0.5 m and to existing corners (hold Alt to place freely, Shift for straight or 45° lines). Select a shape to move it, drag a corner to reshape it, double-click an edge to add a corner, right-click a corner to remove it, Delete to remove the shape, Ctrl+Z to undo. Floors are added with **+** and named and numbered in the side panel (−1 basement, 0 ground floor, 1 first floor…). Nothing is stored until *Enregistrer le plan*.
+
+**Which zone is a shape?** Every zone shape must be assigned to a zone of the list (*Gestion*). Ways to do it:
+- draw a shape: a picker opens next to it. Type to search, ↑/↓ and Enter to choose, or *Créer « … »* for a new zone (created when the map is saved). Échap leaves it for later;
+- drag a zone from the side list onto a shape to assign it, or onto an empty place to drop a 6 × 4 m zone there;
+- click a zone in the side list: with a shape selected, the shape gets that zone; otherwise, draw it next (the bar at the bottom says which). The list shows *à placer* for zones not on the map yet, and the floors of the others;
+- double-click a shape, or *Changer* in the side panel, to change its zone.
+
+Shapes without a zone are amber and dashed, marked *À assigner*. The banner at the top of the side panel counts them and *Suivante* goes to the next one. The map cannot be saved while one is left. A zone may have several shapes (on one or several floors).
+
+**Clear or delete:** *Vider* (floor card) removes the zones, walls and shelving of the floor shown (Ctrl+Z puts them back). *Supprimer tout le plan* deletes every floor at once, after a confirmation. Zones and their counts are never deleted by the map.
 
 **Import a DXF** (*Importer DXF*, or drop the file on the map): ASCII DXF from AutoCAD, LibreCAD, DraftSight, BricsCAD… (R12 to 2018). The file is read in the browser. The dialog lists the layers. Each layer gets a floor and a role, guessed from its name and changeable:
 
 | Role | Layer name contains | What is used |
 |---|---|---|
-| Zones · vente / réserve | `ZONE` (+ `RESERVE`, `STOCK`, `STORAGE` for storage) | closed polylines; the zone's name is the text written inside it |
+| Zones · vente / réserve | `ZONE` (+ `RESERVE`, `STOCK`, `STORAGE` for storage) | closed polylines; the zone's name is the text written inside it (no text: *À assigner*) |
 | Murs | `MUR`, `WALL`, `CLOISON` | lines and polylines, drawn as low walls |
 | Rayonnages | `RAYONNAGE`, `ETAGERE`, `RACK`, `GONDOLE`, `SHELF` | closed shapes, drawn as shelving blocks (blocks/INSERTs are expanded) |
 | Contour du niveau | `CONTOUR`, `OUTLINE`, `DALLE` | the largest closed shape = the floor slab |

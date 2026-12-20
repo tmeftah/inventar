@@ -63,6 +63,15 @@ function readMap() {
 export default function mapRoutes(adm) {
   adm.get('/api/admin/map', async () => readMap());
 
+  // Delete the whole map: floors and zone polygons. The zones (areas) and their counts stay.
+  adm.delete('/api/admin/map', async () => {
+    db.transaction(() => {
+      q.clearZones.run();
+      db.prepare('DELETE FROM floors').run();
+    })();
+    return readMap();
+  });
+
   // Body: { floors: [{ id?, key, name, level, outline, walls, fixtures }],
   //         zones:  [{ floor: key, area_id?, name, kind, points }] }
   // Floors without an id are created; existing floors missing from the list are deleted (with their zones).
@@ -115,7 +124,7 @@ export default function mapRoutes(adm) {
         if (!floorId) throw bad(`${z.name || 'Zone'} : niveau inconnu`);
         let areaId = z.area_id && q.areaById.get(z.area_id) ? z.area_id : null;
         if (!areaId) {
-          if (!z.name) throw bad('Zone sans nom sur le plan');
+          if (!z.name) throw bad('Une forme du plan n\'est assignée à aucune zone');
           areaId = q.areaByName.get(z.name)?.id;
           if (!areaId) {
             areaId = Number(q.insertArea.run(z.name, ++sort).lastInsertRowid);
