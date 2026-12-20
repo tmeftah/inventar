@@ -106,22 +106,26 @@ export const FIELDS = {
 export function splitZones(v) {
   const seen = new Set();
   const out = [];
-  for (const z of (Array.isArray(v) ? v : String(v ?? '').split('|')).map((x) => String(x).trim())) {
+  for (const raw of Array.isArray(v) ? v : String(v ?? '').split('|')) {
+    // sub-zones: "Réserve/Allée 1" is written "Réserve / Allée 1"
+    const z = String(raw).split('/').map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' / ').slice(0, 200);
     const k = zoneKey(z);
-    if (z && k && !seen.has(k)) { seen.add(k); out.push(z.slice(0, 100)); }
+    if (z && k && !seen.has(k)) { seen.add(k); out.push(z); }
   }
   return out;
 }
-export const cleanZones = (v) => splitZones(v).join('|').slice(0, 500);
+export const cleanZones = (v) => splitZones(v).join('|').slice(0, 1000);
 
-/** Key used to match a product's zone with a zone of the app: no case, accents or punctuation differences. */
+/**
+ * Key used to match zone names: no case, accents or punctuation differences, levels kept apart by "/"
+ * ("Réserve / Allée 1" → "reserve/allee 1").
+ */
 export function zoneKey(s) {
   return String(s ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
+    .split('/')
+    .map((p) => p.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim())
+    .filter(Boolean)
+    .join('/');
 }
 
 export function normaliseHeader(h) {

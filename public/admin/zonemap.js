@@ -8,7 +8,7 @@ const ZM = {
   map: { floors: [], zones: [] }, // floors: { key, id, name, level, outline, walls, fixtures }; zones: { key, floor, area_id, name, kind, points }
   loaded: false,
   dirty: false,
-  stats: new Map(), // area_id → row of /api/admin/summary?by=area
+  stats: new Map(), // area_id → figures of the zone with its sub-zones (/api/admin/map/stats)
   editing: false,
   editFloor: null, // key of the floor being edited
   focus: null, // key of the floor brought forward in the 3D view (null: all)
@@ -92,6 +92,27 @@ function poleOf(poly) {
     return best || [(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2];
   });
 }
+/** Label point of a zone: its pole, or, when smaller shapes sit inside it (its sub-zones), the free
+ *  spot farthest from both its own edges and theirs, so the two labels do not land on each other. */
+function labelAt(z, zones) {
+  const inner = zones.filter((o) => o !== z && o.points.length && Math.abs(area2(o.points)) < Math.abs(area2(z.points)) && o.points.every((q) => inPoly(q, z.points)));
+  if (!inner.length) return poleOf(z.points);
+  const b = bbox(z.points);
+  let best = null, bestD = -1;
+  const n = 16;
+  for (let i = 0; i <= n; i++) {
+    for (let j = 0; j <= n; j++) {
+      const p = [b.minX + ((b.maxX - b.minX) * (i + 0.5)) / (n + 1), b.minY + ((b.maxY - b.minY) * (j + 0.5)) / (n + 1)];
+      if (!inPoly(p, z.points) || inner.some((o) => inPoly(p, o.points))) continue;
+      let d = Infinity;
+      for (const poly of [z.points, ...inner.map((o) => o.points)]) {
+        for (let k = 0; k < poly.length; k++) d = Math.min(d, segDist(p, poly[k], poly[(k + 1) % poly.length]));
+      }
+      if (d > bestD) { bestD = d; best = p; }
+    }
+  }
+  return best || poleOf(z.points);
+}
 function cached(obj, key, make) {
   let c = zmCache.get(obj);
   if (!c) zmCache.set(obj, (c = {}));
@@ -102,7 +123,8 @@ function cached(obj, key, make) {
 // ---------------------------------------------------------------- model
 const floorsSorted = () => [...ZM.map.floors].sort((a, b) => a.level - b.level || String(a.key).localeCompare(String(b.key)));
 const floorByKey = (k) => ZM.map.floors.find((f) => f.key === k);
-const zonesOf = (f) => ZM.map.zones.filter((z) => z.floor === f.key);
+// largest first, so a sub-zone drawn inside its parent's shape is painted (and picked) on top of it
+const zonesOf = (f) => cached(f, 'zones', () => ZM.map.zones.filter((z) => z.floor === f.key).sort((a, b) => Math.abs(area2(b.points)) - Math.abs(area2(a.points))));
 const newKey = (p) => `${p}${Date.now().toString(36)}${++ZM.seq}`;
 
 /** Slab of a floor: its outline, or the box around what is drawn on it. */
@@ -168,7 +190,7 @@ async function zmLoad() {
   } catch (e) { fail(e); }
 }
 async function zmLoadStats() {
-  const rows = await api('/api/admin/summary?by=area&mode=all');
+  const rows = await api('/api/admin/map/stats');
   ZM.stats = new Map(rows.map((r) => [r.area_id, r]));
 }
 /** Called by the 15 s auto-refresh of admin.js. */
@@ -198,7 +220,7 @@ async function zmLoadProducts(areaId, quiet = false) {
 function zmWantProducts(z) {
   if (!z || !z.area_id) return;
   if (ZM.prod.area === z.area_id && (ZM.prod.data || ZM.prod.loading)) return;
-  Object.assign(ZM.prod, { area: z.area_id, data: null, q: '', filter: 'all', err: '', loading: true });
+  Object.assign(ZM.prod, { area: z.area_id, data: null, q: '', filter: 'all', err: '', loading: true, sub: null });
   const seq = ZM.prod.seq;
   zmLoadProducts(z.area_id).finally(() => {
     if (ZM.prod.area !== z.area_id || ZM.prod.seq !== seq) return;
@@ -225,23 +247,56 @@ function zmProdPanel(z) {
   zmWantProducts(z);
   $('zm-prods').innerHTML = zmProductsInner(z);
 }
+/**
+ * Rows of the product list for the zone, or for one of its sub-zones (ZM.prod.sub): quantities summed over
+ * the zones shown, "kept" when the product's zones point there.
+ */
+function zmProdView() {
+  const P = ZM.prod;
+  const sub = P.sub && P.data.subzones.find((x) => x.id === P.sub);
+  const ids = sub ? new Set(sub.ids) : null;
+  const rel = new Map([[P.data.area.id, ''], ...P.data.subzones.map((x) => [x.id, x.name])]);
+  const out = [];
+  for (const r of P.data.rows) {
+    const counted = Object.entries(r.byArea || {}).filter(([id]) => !ids || ids.has(Number(id)));
+    const kept = (r.kept || []).filter((id) => !ids || ids.has(id));
+    const last = Object.entries(r.lastBy || {}).filter(([id]) => !ids || ids.has(Number(id)));
+    if (!counted.length && !kept.length) continue;
+    const sum = (list, f) => Math.round(list.reduce((t, [, v]) => t + f(v), 0) * 10000) / 10000;
+    const where = [...new Set([...counted.map(([id]) => Number(id)), ...kept])].map((id) => rel.get(id) ?? '');
+    out.push({
+      ...r,
+      planned: kept.length > 0,
+      entries: counted.reduce((t, [, v]) => t + v.entries, 0),
+      qty: counted.length ? sum(counted, (v) => v.qty) : null,
+      last_qty: last.length ? sum(last, (v) => v) : null,
+      where,
+    });
+  }
+  return out;
+}
 function zmProductsInner(z = ZM.sel) {
   const P = ZM.prod;
   const name = P.data ? P.data.area.name : z ? z.name : '';
   const head = (extra = '') =>
-    `<div class="zm-ph"><h4>Articles <span class="zm-ph-zone">${esc(name)}</span>${P.data ? ` <span class="muted">${num(P.data.rows.length)}</span>` : ''}</h4>${extra}` +
+    `<div class="zm-ph"><h4>Articles <span class="zm-ph-zone">${zoneLabel(name)}</span>${P.data ? ` <span class="muted">${num(zmProdView().length)}</span>` : ''}</h4>${extra}` +
     `<button class="icon-btn" data-act="unsel" title="Fermer (Échap)">${icon('x')}</button></div>`;
   if (P.err) return head() + `<p class="muted small zm-pempty">${esc(P.err)}</p>`;
   if (!P.data) return head() + `<p class="muted small zm-pempty">Chargement…</p>`;
-  const rows = P.data.rows;
-  if (!rows.length) {
+  if (P.sub && !P.data.subzones.some((x) => x.id === P.sub)) P.sub = null;
+  const subSel = P.data.subzones.length
+    ? `<select id="zm-psub" class="zm-psub" title="Sous-zone"><option value="">Toute la zone · ${P.data.subzones.length} ${pl(P.data.subzones.length, 'sous-zone', 'sous-zones')}</option>` +
+      P.data.subzones.map((x) => `<option value="${x.id}"${P.sub === x.id ? ' selected' : ''}>${'  '.repeat(zoneDepth(x.name))}${esc(zoneLeaf(x.name))}</option>`).join('') + `</select>`
+    : '';
+  const rows = zmProdView();
+  if (!P.data.rows.length) {
     return head() + `<div class="zm-pempty"><p class="muted small">Aucun article dans cette zone pour l'instant.</p>` +
-      `<p class="muted small">Un article apparaît ici quand il est compté dans cette zone, et y reste après la validation de l'inventaire. On peut aussi donner ses zones dans Articles › Zones, ou dans une colonne « Zone » du fichier importé : <b>${esc(P.data.area.name)}</b>${P.data.area.code ? ` ou le code <b>${esc(P.data.area.code)}</b>` : ''}.</p></div>`;
+      `<p class="muted small">Un article apparaît ici quand il est compté dans cette zone (ou une de ses sous-zones), et y reste après la validation de l'inventaire. On peut aussi donner ses zones dans Articles › Zones, ou dans une colonne « Zone » du fichier importé : <b>${esc(P.data.area.name)}</b>${P.data.area.code ? ` ou le code <b>${esc(P.data.area.code)}</b>` : ''}, ou une sous-zone : <b>${esc(P.data.area.name)} / …</b></p></div>`;
   }
   const hasPlan = P.data.planned > 0;
   const filters = PROD_FILTERS.filter(([k]) => hasPlan || k === 'all' || k === 'counted').map(([k, label, fn]) => [k, label, rows.filter(fn).length]);
   if (!filters.some(([k]) => k === P.filter)) P.filter = 'all';
-  return head(
+  return head(subSel +
     `<div class="zm-pseg">${filters.map(([k, label, n]) => `<button data-pf="${k}" class="${P.filter === k ? 'active' : ''}${k === 'extra' && n ? ' warn' : ''}"${!n && k !== 'all' ? ' disabled' : ''}>${label} <b>${num(n)}</b></button>`).join('')}</div>` +
     `<div class="zm-zsearch">${icon('search')}<input id="zm-pq" placeholder="Rechercher un article" value="${esc(P.q)}" autocomplete="off"></div>`) +
     `<div class="zm-plist" id="zm-plist">${zmProductRows()}</div>`;
@@ -251,7 +306,8 @@ function zmProductRows() {
   const fn = (PROD_FILTERS.find(([k]) => k === P.filter) || PROD_FILTERS[0])[2];
   const ok = matches(P.q);
   const hasPlan = P.data.planned > 0;
-  const list = P.data.rows.filter((r) => fn(r) && ok(`${r.designation || ''} ${r.code || ''} ${r.barcode || ''}`));
+  const subCol = P.data.subzones.length > 0;
+  const list = zmProdView().filter((r) => fn(r) && ok(`${r.designation || ''} ${r.code || ''} ${r.barcode || ''} ${r.where.join(' ')}`));
   if (!list.length) return `<p class="muted small zm-pempty">Aucun article ne correspond.</p>`;
   const MAX = 300;
   const has = (v) => v !== null && v !== undefined;
@@ -261,21 +317,23 @@ function zmProductRows() {
     const notes = [];
     if (!known) notes.push('<span class="warn-t">code-barres inconnu</span>');
     const zs = splitZones(r.zone);
-    const others = zs.filter((zn) => { const a = areaOfZone(zn); return !a || a.id !== P.data.area.id; });
+    const inZone = (zn) => { const a = areaOfZone(zn) || parentAreaOf(zn); return a && (a.id === P.data.area.id || P.data.subzones.some((x) => x.id === a.id)); };
+    const others = zs.filter((zn) => !inZone(zn));
     if (known && hasPlan && r.entries && !r.planned) {
       notes.push(`<span class="warn-t" title="Compté ici, mais ses zones (Articles › Zones) ne comprennent pas celle-ci">${zs.length ? `prévu dans ${esc(zs.join(', '))}` : 'hors liste'}</span>`);
     } else if (r.planned && others.length) notes.push(`<span title="L'article est aussi rangé dans ces zones">aussi dans ${esc(others.join(', '))}</span>`);
     if (r.elsewhere) notes.push(`<span class="warn-t" title="Pas encore compté ici, mais compté dans une autre zone">compté dans ${esc(r.elsewhere.split(',').join(', '))}</span>`);
     return `<tr class="${r.entries ? '' : 'todo'}" ${known ? `data-pid="${r.id}"` : `data-bc="${esc(r.barcode || '')}"`} title="${known ? 'Détail de l\'article' : 'Voir les saisies de ce code-barres'}">` +
       `<td class="zm-pname"><b>${esc(known ? r.designation || r.code : r.barcode)}</b>${known ? `<span class="code">${esc(r.code)}</span>` : ''}</td>` +
+      (subCol ? `<td class="zm-pwhere">${r.where.map((w) => (w ? `<span class="zchip">${esc(w)}</span>` : '<span class="muted small" title="Compté ou rangé dans la zone elle-même, sans sous-zone">sans sous-zone</span>')).join(' ')}</td>` : '') +
       `<td class="zm-pnotes">${notes.join(' ')}</td>` +
       `<td class="num">${r.entries ? `<b>${num(r.qty)}</b>${unit}` : '<em>à compter</em>'}</td>` +
       `<td class="num">${r.entries ? num(r.entries) : ''}</td>` +
       `<td class="num">${has(r.last_qty) ? num(r.last_qty) : ''}</td>` +
       `<td class="num" title="${zs.length > 1 ? 'Stock total, toutes zones' : ''}">${has(r.stock) ? num(r.stock) : ''}</td></tr>`;
   }).join('');
-  return `<table class="zm-ptable"><thead><tr><th>Article</th><th></th><th class="num">Compté</th><th class="num">Saisies</th>` +
-    `<th class="num" title="Quantité trouvée dans cette zone au dernier inventaire validé">Dernier inv.</th><th class="num" title="Stock de l'article (toutes zones)">Stock</th></tr></thead><tbody>${body}</tbody></table>` +
+  return `<table class="zm-ptable"><thead><tr><th>Article</th>${subCol ? '<th title="Sous-zone où l\'article est compté ou rangé">Sous-zone</th>' : ''}<th></th><th class="num">Compté</th><th class="num">Saisies</th>` +
+    `<th class="num" title="Quantité trouvée ici au dernier inventaire validé">Dernier inv.</th><th class="num" title="Stock de l'article (toutes zones)">Stock</th></tr></thead><tbody>${body}</tbody></table>` +
     (list.length > MAX ? `<p class="muted small zm-pempty">+ ${num(list.length - MAX)} autres · affinez la recherche</p>` : '');
 }
 /** Redraw only the product card (keeps the search box focused). */
@@ -614,14 +672,14 @@ function drawFloor(ctx, P, C, f, z0, a) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (const { z, st, sp } of labels) {
-    const c = poleOf(z.points);
+    const c = labelAt(z, zones);
     const p = P(c[0], c[1], z0 + (ZM.editing ? 0 : shelfH + 0.2));
     if (p[2] < NEAR) continue;
     const b = bbox(sp);
     const maxW = (b.maxX - b.minX) * 0.92;
     const r = ZM.stats.get(z.area_id);
     const sub = st === 'todo' ? 'double-clic pour choisir' : r && r.entries ? `${num(r.entries)} ${pl(r.entries, 'saisie', 'saisies')}` : ZM.editing && !z.area_id ? 'nouvelle zone' : '';
-    drawLabel(ctx, C, p[0], p[1], st === 'todo' ? 'À assigner' : z.name, sub, maxW, st);
+    drawLabel(ctx, C, p[0], p[1], st === 'todo' ? 'À assigner' : zoneLeaf(z.name), sub, maxW, st);
   }
   ctx.globalAlpha = 1;
 }
@@ -970,7 +1028,7 @@ function showTip(z, x, y) {
   const st = stateOf(z);
   const f = floorByKey(z.floor);
   tip.innerHTML =
-    `<b>${esc(z.name)}</b><div class="muted">${esc(f ? f.name : '')} · ${KIND_LABEL[z.kind] || ''}</div>` +
+    `<b>${zoneLabel(z.name)}</b><div class="muted">${esc(f ? f.name : '')} · ${KIND_LABEL[z.kind] || ''}${r && r.subzones ? ` · ${r.subzones} ${pl(r.subzones, 'sous-zone', 'sous-zones')}` : ''}</div>` +
     `<span class="zst ${st === 'live' ? 'live' : st === 'idle' ? 'idle' : ''}"><i></i>${STATE_LABEL[st]}</span>` +
     (r && r.entries
       ? `<div class="zm-tip-nums"><span><b>${num(r.entries)}</b> ${pl(r.entries, 'saisie', 'saisies')}</span><span><b>${num(r.products)}</b> ${pl(r.products, 'article', 'articles')}</span><span><b>${money(r.value)}</b> valeur</span></div>` +
@@ -1372,7 +1430,8 @@ function zmSide() {
 }
 function zmSideView(side) {
   const placed = new Set(ZM.map.zones.map((z) => z.area_id));
-  const unplaced = S.areas.filter((a) => a.active && !placed.has(a.id));
+  // a sub-zone is on the map through its parent's shape
+  const unplaced = S.areas.filter((a) => a.active && !placed.has(a.id) && !coveredBy(a, placed));
   const z = ZM.sel;
   let html = '';
   if (z) {
@@ -1381,7 +1440,7 @@ function zmSideView(side) {
     const f = floorByKey(z.floor);
     const counters = String(r?.counters || '').split(',').filter(Boolean);
     html +=
-      `<section class="zm-card zm-selcard"><div class="zm-selhead"><b>${esc(z.name)}</b><button class="icon-btn" data-act="unsel" title="Fermer">${icon('x')}</button></div>` +
+      `<section class="zm-card zm-selcard"><div class="zm-selhead"><b>${zoneLabel(z.name)}</b><button class="icon-btn" data-act="unsel" title="Fermer">${icon('x')}</button></div>` +
       `<div class="muted small">${esc(f ? f.name : '')} · ${KIND_LABEL[z.kind] || ''} · ${num(r2(Math.abs(area2(z.points))))} m²</div>` +
       `<span class="zst ${st === 'live' ? 'live' : st === 'idle' ? 'idle' : ''}"><i></i>${STATE_LABEL[st]}</span>` +
       (r && r.entries
@@ -1389,7 +1448,8 @@ function zmSideView(side) {
           `<div class="zm-who"><span class="avs">${counters.slice(0, 6).map(avDot).join('')}</span><span class="muted small">${rel(r.last_at)}</span></div>` +
           `<button class="btn primary block" data-act="counts">${icon('counts')}Voir les saisies</button>`
         : '<p class="muted small">Aucune saisie dans cette zone pour l\'instant.</p>') +
-      `</section>`;
+      (r && r.subzones ? `<p class="muted small">Chiffres de la zone avec ses ${r.subzones} ${pl(r.subzones, 'sous-zone', 'sous-zones')}.</p>` : '') +
+      `</section>` + subzonesCard(z);
   }
   html +=
     `<section class="zm-card"><h4>Niveaux</h4>` +
@@ -1490,26 +1550,57 @@ const lvlTag = (f) => `<span class="lvl" title="${esc(f.name)}">${f.level > 0 ? 
 const matches = (q) => { const t = searchTests(q); return (name) => t.every((fn) => fn(norm(name))); };
 
 /** Rows of the editor's zone list: zones not on the map first. */
+/** The ancestor of a zone that has a shape on the map (placed: set of area ids), or null. */
+function coveredBy(a, placed) {
+  for (let p = parentAreaOf(a.name); p; p = parentAreaOf(p.name)) if (placed.has(p.id)) return p;
+  return null;
+}
+/** Direct sub-zones of the selected zone, with their state: a click narrows the product list to one. */
+function subzonesCard(z) {
+  const a = S.areas.find((x) => x.id === z.area_id);
+  if (!a) return '';
+  const kids = S.areas.filter((x) => { const p = parentAreaOf(x.name); return p && p.id === a.id; });
+  if (!kids.length) return '';
+  return `<section class="zm-card"><h4>Sous-zones <span class="muted">${kids.length}</span></h4><div class="zm-subs">` +
+    kids.map((k) => {
+      const r = ZM.stats.get(k.id);
+      const st = !r || !r.entries ? '' : isLive(r) ? 'live' : 'idle';
+      const on = ZM.prod.sub === k.id;
+      return `<button class="zm-sub${on ? ' on' : ''}" data-sub="${k.id}" title="${esc(k.name)} · ${STATE_LABEL[st === 'live' ? 'live' : st === 'idle' ? 'idle' : 'none']} · afficher ses articles"><i class="zdot${st ? ' z-' + st : ''}"></i>` +
+        `<span class="grow">${esc(zoneLeaf(k.name))}${r && r.subzones ? ` <small class="muted">+${r.subzones}</small>` : ''}</span>` +
+        `<small class="muted">${r && r.entries ? `${num(r.entries)} ${pl(r.entries, 'saisie', 'saisies')}` : '—'}</small></button>`;
+    }).join('') + `</div></section>`;
+}
+
 function zoneRows(selZone) {
   const where = placements();
+  const placedIds = new Set(where.keys());
   const ok = matches(ZM.listQ);
-  const list = S.areas.filter((a) => a.active && ok(a.name))
-    .sort((a, b) => (where.has(a.id) ? 1 : 0) - (where.has(b.id) ? 1 : 0) || a.sort - b.sort || a.name.localeCompare(b.name, 'fr'));
+  // zones not on the map first (in tree order: S.areas is sorted that way)
+  const isOn = (a) => where.has(a.id) || !!coveredBy(a, placedIds);
+  const list = S.areas.filter((a) => a.active && ok(a.name)).sort((a, b) => (isOn(a) ? 1 : 0) - (isOn(b) ? 1 : 0));
   if (!list.length) return `<p class="muted small">${ZM.listQ ? 'Aucune zone ne correspond.' : 'Aucune zone : créez-en dans « Gestion », ou dessinez une forme puis « Créer ».'}</p>`;
   return list.map((a) => {
     const fl = where.get(a.id) || [];
     const cur = selZone && selZone.area_id === a.id;
     const armed = ZM.armed && ZM.armed.id === a.id;
-    return `<button class="zm-zrow${cur ? ' cur' : ''}${armed ? ' armed' : ''}${fl.length ? '' : ' unplaced'}" draggable="true" data-area="${a.id}" title="${fl.length ? 'Sur le plan : ' + esc(fl.map((f) => f.name).join(', ')) : 'Pas encore sur le plan'}">` +
-      `<span class="grow">${esc(a.name)}</span>` +
-      (fl.length ? fl.map(lvlTag).join('') : `<span class="zm-new">à placer</span>`) +
+    const cov = !fl.length && coveredBy(a, placedIds);
+    return `<button class="zm-zrow${cur ? ' cur' : ''}${armed ? ' armed' : ''}${fl.length || cov ? '' : ' unplaced'}" draggable="true" data-area="${a.id}" title="${esc(a.name)} · ${fl.length ? 'sur le plan : ' + esc(fl.map((f) => f.name).join(', ')) : cov ? 'sur le plan dans « ' + esc(cov.name) + ' » (sa propre forme est possible)' : 'pas encore sur le plan'}">` +
+      `<span class="grow">${zoneLabel(a.name)}</span>` +
+      (fl.length ? fl.map(lvlTag).join('') : cov ? `<span class="zm-in">dans ${esc(zoneLeaf(cov.name))}</span>` : `<span class="zm-new">à placer</span>`) +
       (cur ? icon('check') : '') + `</button>`;
   }).join('');
 }
 
 function onSideClick(e) {
-  const b = e.target.closest('[data-act],[data-floor],[data-area],[data-kind],[data-pf],[data-pid],[data-bc]');
+  const b = e.target.closest('[data-act],[data-floor],[data-area],[data-kind],[data-pf],[data-pid],[data-bc],[data-sub]');
   if (!b) return;
+  if (b.dataset.sub !== undefined) {
+    const id = Number(b.dataset.sub);
+    ZM.prod.sub = ZM.prod.sub === id ? null : id;
+    zmSide();
+    return;
+  }
   if (b.dataset.pf !== undefined) { ZM.prod.filter = b.dataset.pf; return zmRenderProducts(); }
   if (b.dataset.pid !== undefined) return openInspector(Number(b.dataset.pid));
   if (b.dataset.bc !== undefined) return showCountsFor({ area: ZM.prod.area, text: b.dataset.bc });
@@ -1673,7 +1764,7 @@ function renderAssign() {
         const cur = a.id ? z.area_id === a.id : !z.area_id && z.name === a.name;
         return `<button class="zm-as-item${i === AS.idx ? ' on' : ''}${cur ? ' cur' : ''}" data-i="${i}">` +
           (a.create ? `${icon('plus')}<span class="grow">Créer « <b>${esc(a.name)}</b> »</span>`
-            : `<span class="grow">${esc(a.name)}</span>` +
+            : `<span class="grow">${zoneLabel(a.name)}</span>` +
               (a.pending ? '<span class="zm-new">nouvelle</span>' : fl.length ? fl.map(lvlTag).join('') : '<span class="zm-new">à placer</span>') +
               (cur ? icon('check') : '')) +
           `</button>`;
@@ -1695,7 +1786,9 @@ function onZoneDrop(e, id) {
   const w = worldAt(x, y);
   if (!w) return;
   const hit = editPick(x, y, w);
-  if (hit && hit.type === 'zone') {
+  // a sub-zone dropped on its parent's shape gets its own shape there, inside the parent
+  const inParent = hit && hit.type === 'zone' && zoneKey(a.name).startsWith(zoneKey(hit.ref.name) + '/');
+  if (hit && hit.type === 'zone' && !inParent) {
     ZM.sel = hit;
     assignTo(hit.ref, a);
     return toast(`Forme assignée à « ${a.name} »`, 'good');
@@ -1909,6 +2002,11 @@ function zmBind() {
   $('zm-side').addEventListener('click', onSideClick);
   $('zm-prodpanel').addEventListener('click', onSideClick);
   new ResizeObserver(() => zmDraw()).observe($('zm-stage'));
+  $('zm-prodpanel').addEventListener('change', (e) => {
+    if (e.target.id !== 'zm-psub') return;
+    ZM.prod.sub = Number(e.target.value) || null;
+    zmSide();
+  });
   $('zm-prodpanel').addEventListener('input', (e) => {
     if (e.target.id !== 'zm-pq') return;
     ZM.prod.q = e.target.value;

@@ -19,6 +19,7 @@ import { readCsvBuffer, suggestMapping, inspectRows, parseNumber, cleanBarcodes,
 import { summary, buildWorkbook, summaryCsv } from '../reports.js';
 import inventoryRoutes from './inventory.js';
 import mapRoutes from './map.js';
+import { areaIndex, ensureAreas, movedName, spellLikeParents, treeSort, zoneParts, SEP } from '../zones.js';
 
 const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const ids = (v) => (Array.isArray(v) ? v.map(Number).filter((n) => Number.isInteger(n) && n > 0) : []);
@@ -88,15 +89,15 @@ const linkUnknownStmt = db.prepare(`
       WHERE p.code = counts.barcode OR ('|' || p.barcode || '|') LIKE ('%|' || counts.barcode || '|%'))`);
 const linkUnknown = () => linkUnknownStmt.run({ now: nowIso() }).changes;
 
-/** A zone was renamed: products kept in it follow (their zone is stored by name). */
-function renameProductZone(from, to) {
-  const k = zoneKey(from);
+/** A zone was renamed: products kept in it, or in one of its sub-zones, follow (their zone is stored by name). */
+function renameProductZone(fromKey, to) {
   const upd = db.prepare('UPDATE products SET zone = ? WHERE id = ?');
   let n = 0;
   for (const p of db.prepare("SELECT id, zone FROM products WHERE zone <> ''").all()) {
     const parts = splitZones(p.zone);
-    if (!parts.some((z) => zoneKey(z) === k)) continue;
-    upd.run(cleanZones(parts.map((z) => (zoneKey(z) === k ? to : z))), p.id);
+    const moved = parts.map((z) => movedName(z, fromKey, to) ?? z);
+    if (moved.every((z, i) => z === parts[i])) continue;
+    upd.run(cleanZones(moved), p.id);
     n++;
   }
   return n;
@@ -388,17 +389,14 @@ export default async function adminRoutes(app) {
         bumpProductsVersion();
         if (col.zone !== -1) {
           // Zone names of the file that match no zone of the app: those products won't show on the zone map.
-          const known = new Set();
-          for (const a of db.prepare('SELECT name, code FROM areas').all()) {
-            known.add(zoneKey(a.name));
-            if (a.code) known.add(zoneKey(a.code));
-          }
+          // A sub-zone not created yet ("Réserve / Allée 9") is shown in its parent: only names with no zone at all count.
+          const idx = areaIndex();
           const names = new Map();
           for (const r of rows) {
             if (!(r[col.code] || '').trim()) continue;
             for (const z of splitZones(r[col.zone])) names.set(zoneKey(z), z);
           }
-          const unknown = [...names].filter(([k]) => !known.has(k)).map(([, z]) => z);
+          const unknown = [...names].filter(([, z]) => !idx.resolve(z)).map(([, z]) => z);
           result.zones = { total: names.size, unknown: unknown.length, sample: unknown.slice(0, 5) };
         }
       })();
@@ -487,27 +485,14 @@ export default async function adminRoutes(app) {
     });
 
     // --------------------------------------------------------------- areas
-    adm.get('/api/admin/areas', async () => q.areas.all());
+    adm.get('/api/admin/areas', async () => treeSort(q.areas.all()));
 
     adm.post('/api/admin/areas', async (req, reply) => {
       // Accepts { name, code } or { names: [...] } for bulk creation (one per line in the UI).
       const names = Array.isArray(req.body?.names) ? req.body.names : [req.body?.name];
-      const created = [];
-      const skipped = [];
-      db.transaction(() => {
-        let sort = q.maxAreaSort.get().m;
-        for (const raw of names) {
-          const name = str(raw, 100);
-          if (!name) continue;
-          try {
-            q.insertArea.run(name, str(req.body?.code, 50) || null, ++sort);
-            created.push(name);
-          } catch (e) {
-            if (String(e.code).startsWith('SQLITE_CONSTRAINT')) skipped.push(name);
-            else throw e;
-          }
-        }
-      })();
+      // "Réserve / Allée 1" is a sub-zone of "Réserve": missing parents are created too.
+      const { created, skipped } = db.transaction(() =>
+        ensureAreas(names.filter((n) => typeof n === 'string'), str(req.body?.code, 50) || null))();
       if (!created.length && !skipped.length) return reply.code(400).send({ error: 'Nom obligatoire' });
       return { created, skipped };
     });
@@ -517,7 +502,7 @@ export default async function adminRoutes(app) {
       const b = req.body || {};
       const set = {};
       if ('name' in b) {
-        set.name = str(b.name, 100);
+        set.name = spellLikeParents(b.name);
         if (!set.name) return reply.code(400).send({ error: 'Nom obligatoire' });
       }
       if ('code' in b) set.code = str(b.code, 50) || null;
@@ -526,16 +511,31 @@ export default async function adminRoutes(app) {
       const keys = Object.keys(set);
       if (!keys.length) return { ok: true };
       const before = db.prepare('SELECT name FROM areas WHERE id = ?').get(id);
+      const renamed = before && set.name && set.name !== before.name;
+      const fromKey = before ? zoneKey(before.name) : '';
+      if (renamed && zoneKey(set.name).startsWith(fromKey + '/')) {
+        return reply.code(400).send({ error: 'Une zone ne peut pas aller dans une de ses sous-zones' });
+      }
+      let moved = 0;
       try {
         db.transaction(() => {
+          // a new parent path ("Réserve / Allée 1" for "Allée 1") is created when missing
+          if (renamed && zoneParts(set.name).length > 1) ensureAreas([zoneParts(set.name).slice(0, -1).join(SEP)]);
           db.prepare(`UPDATE areas SET ${keys.map((k) => `${k} = @${k}`).join(', ')} WHERE id = @id`).run({ ...set, id });
-          if (before && set.name && set.name !== before.name) renameProductZone(before.name, set.name);
+          if (!renamed) return;
+          // its sub-zones follow: "Réserve / A" becomes "Réserve RDC / A"
+          const upd = db.prepare('UPDATE areas SET name = ? WHERE id = ?');
+          for (const a of db.prepare('SELECT id, name FROM areas WHERE id <> ?').all(id)) {
+            const to = movedName(a.name, fromKey, set.name);
+            if (to && to !== a.name) { upd.run(to, a.id); moved++; }
+          }
+          renameProductZone(fromKey, set.name);
         })();
       } catch (e) {
         if (String(e.code).startsWith('SQLITE_CONSTRAINT')) return reply.code(409).send({ error: 'Ce nom existe déjà' });
         throw e;
       }
-      return { ok: true };
+      return { ok: true, name: set.name, moved };
     });
 
     adm.delete('/api/admin/areas/:id', async (req) => {

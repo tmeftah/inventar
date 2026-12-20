@@ -362,7 +362,9 @@
         <div class="split" id="z-manage" hidden>
           <div class="card add-areas">
             <h3><svg><use href="#i-plus"/></svg>Nouvelles zones</h3>
-            <textarea id="a-names" rows="10" placeholder="Une zone par ligne&#10;Entrepôt A – Rayon 1&#10;Entrepôt A – Rayon 2"></textarea>
+            <div class="a-parent" id="a-parent" hidden></div>
+            <textarea id="a-names" rows="10" placeholder="Une zone par ligne&#10;Entrepôt A&#10;Entrepôt A / Rayon 1&#10;Entrepôt A / Rayon 2"></textarea>
+            <p class="muted small a-hint">« / » crée une sous-zone : <b>Réserve / Allée 1 / Étagère A</b>. Les niveaux manquants sont créés, et une zone peut être découpée plus tard sans rien perdre : ses comptages, sa place sur le plan et ses articles comprennent ses sous-zones. Le <b>+</b> d'une ligne ajoute des sous-zones.</p>
             <button class="btn primary block" id="a-add">Ajouter</button>
           </div>
           <div class="grid-card grow" title="Une zone avec des comptages est désactivée au lieu d'être supprimée"><div id="grid-areas" class="grid"></div></div>

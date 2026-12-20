@@ -1,4 +1,5 @@
 import { db, settings, nowIso } from '../db.js';
+import { treeSort } from '../zones.js';
 import {
   checkCounterPin,
   issueCounterToken,
@@ -9,7 +10,7 @@ import {
 } from '../auth.js';
 
 const q = {
-  areas: db.prepare('SELECT id, name, code FROM areas WHERE active = 1 ORDER BY sort, name COLLATE NOCASE'),
+  areas: db.prepare('SELECT id, name, code, sort FROM areas WHERE active = 1 ORDER BY sort, name COLLATE NOCASE'),
   products: db.prepare(
     'SELECT id, code, designation, barcode, price, unit, extra FROM products WHERE active = 1 ORDER BY code'
   ),
@@ -132,7 +133,8 @@ export default async function counterRoutes(app) {
   app.register(async (priv) => {
     priv.addHook('onRequest', requireCounter);
 
-    priv.get('/api/areas', async () => q.areas.all());
+    // parents before their sub-zones ("Réserve", "Réserve / Allée 1"…)
+    priv.get('/api/areas', async () => treeSort(q.areas.all()));
 
     priv.get('/api/products', async (req, reply) => {
       const { version, body } = productsPayload();

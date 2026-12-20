@@ -89,10 +89,10 @@ All data is in `./data` (`inventar.db` plus `backups/`). The app also writes an 
    - Products are matched by **code**: re-importing updates existing products and adds new ones. A column mapped to “—” keeps its current values.
    - Several barcodes per product: separate them with `|`.
    - Other columns are kept as extra info.
-   - **Zones** (*Zone*, *Emplacement*, *Localisation*, *Rayon*, *Lagerort*…): where the product is kept, as the zone's name or code in Zones. Several zones are separated by `|` (`Rayon 1|Réserve`). Case, accents and punctuation don't matter (`outillage a main` = `Outillage à main`). The product then appears in those zones on the Plan 3D before anyone counts it. After the import, a message lists the zone names of the file that match no zone.
+   - **Zones** (*Zone*, *Emplacement*, *Localisation*, *Rayon*, *Lagerort*…): where the product is kept, as the zone's name or code in Zones. Several zones are separated by `|` (`Rayon 1|Réserve`). Case, accents and punctuation don't matter (`outillage a main` = `Outillage à main`). A sub-zone is written with `/` (`Réserve / Allée 1`); one that does not exist yet is counted as its nearest existing parent and is not reported as unknown. The product then appears in those zones on the Plan 3D before anyone counts it. After the import, a message lists the zone names of the file that match no zone.
    - In Products, double-click a *Zones* cell to tick the zones of a product (several allowed). Names that match no zone are shown in amber. Renaming a zone renames it in the products too.
    - If Excel has turned barcodes into `4.00638E+12`, the preview warns you: format the column as *Text* and export again.
-2. **Admin → Areas:** add the areas, one per line.
+2. **Admin → Areas:** add the areas, one per line. A `/` makes a sub-zone: `Réserve / Allée 1 / Étagère B` (see [Zones within zones](#zones-within-zones)).
 3. **Admin → Settings:** set the counter access code and share the phone URL.
 4. **Counters** open the URL in Chrome, enter the code, their name and their area, then scan or search. They can:
    - count the same product as many times as needed;
@@ -132,6 +132,17 @@ All data is in `./data` (`inventar.db` plus `backups/`). The app also writes an 
     **Zones follow the count:** validating also sets each counted product's zones to the zones where it was counted (net quantity above 0, largest first). The Plan 3D and Products show them there afterwards, ready for the next count. A product counted without a zone keeps its zones. The validation dialog says how many products change zone, and the inventory keeps the zones in its *Zones* column (also in the export). *Annuler la validation* puts the zones back too, except the ones changed by hand since. Phones keep working during and after validation: entries that arrive after it start the next count.
 12. **Abandon a count:** Settings → *Abandonner le comptage* deletes the entries not yet validated (after an automatic backup). Validated inventories, products and areas stay.
    Settings → *Delete all products* (or the bin in Products) empties the product list, after a backup. Counts are kept as unknown barcodes and are linked again when matching products are imported.
+
+## Zones within zones
+
+A zone name can go into depth with `/`: `Réserve`, `Réserve / Allée 1`, `Réserve / Allée 1 / Étagère B`. A shop can start with a few large zones and split them later, without touching what was already counted. `/` was chosen and not `-` because a dash is common inside names and codes (`Racks A - palettes`, `A-12`).
+
+- **Adding:** type the full path in *Gestion*, or click **+** on a zone's row to add sub-zones under it (type only the end of the name). Missing parents are created at the same time, spelled like the parents that already exist. Spaces around `/` don't matter, and neither do case and accents.
+- **Gestion** shows the zones as a tree. Deleting a parent keeps its sub-zones.
+- **Renaming** a parent renames its sub-zones too, and the product zones that name them. A zone cannot be moved into one of its own sub-zones.
+- **Plan 3D:** a parent's shape shows the figures of the whole branch (entries, products, counters, last entry). Its side card lists the sub-zones (green dot: counted in the last 10 minutes). In the product panel, a *Sous-zone* column and a menu narrow the list to one sub-zone. Sub-zones don't need shapes of their own: a sub-zone counts as placed when its parent has a shape. A sub-zone dropped on its parent's shape gets its own 6 × 4 m shape inside it, drawn and clicked on top. The parent's label then moves aside.
+- **Phone:** choosing a zone goes down level by level (*Toute la zone « Réserve »* or one of its sub-zones). The back button goes up a level. The search box finds zones at every level and shows their path.
+- **Counts:** the zone filter of a parent also shows the entries of its sub-zones. *Contrôle* per area stays per exact zone.
 
 ## Zone map (Plan 3D)
 
@@ -224,6 +235,7 @@ server/            Fastify app
   routes/admin.js    admin API
   routes/inventory.js  validation of the count, inventory history, undo, inventory export
   routes/map.js    zone map: floors and zone polygons
+  zones.js         nested zone names (`A / B / C`): tree, lookup, auto-created parents
 public/app/        phone PWA (index.html, app.js, app.css, sw.js)
   fonts/           Atkinson Hyperlegible Next + Mono (SIL OFL, see OFL.txt), also used by the admin
 public/admin/      admin UI (Tabulator grids)

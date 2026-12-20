@@ -1,5 +1,6 @@
 import { db } from '../db.js';
-import { zoneKey, splitZones } from '../csv.js';
+import { splitZones } from '../csv.js';
+import { areaIndex, cleanZoneName, ensureAreas, treeSort, zoneParts, SEP } from '../zones.js';
 
 // Zone map: the floors of the building and where each zone lies on them (metres).
 // The admin edits the whole map in the browser (drawing or DXF import) and saves it in one go:
@@ -24,35 +25,38 @@ const q = {
   clearZones: db.prepare('DELETE FROM map_zones'),
   insertZone: db.prepare('INSERT INTO map_zones (area_id, floor_id, kind, points) VALUES (?, ?, ?, ?)'),
   areaById: db.prepare('SELECT id FROM areas WHERE id = ?'),
-  areaByName: db.prepare('SELECT id FROM areas WHERE name = ? COLLATE NOCASE'),
-  insertArea: db.prepare('INSERT INTO areas (name, sort) VALUES (?, ?)'),
-  maxAreaSort: db.prepare('SELECT COALESCE(MAX(sort), 0) AS m FROM areas'),
 
-  // Products and zones: where a product is expected (products.zone, from the import) and where it was counted.
-  area: db.prepare('SELECT id, name, code FROM areas WHERE id = ?'),
-  areaKeys: db.prepare('SELECT id, name, code FROM areas'),
+  // Products and zones: where a product is kept (products.zone) and where it was counted.
   productZones: db.prepare(`SELECT zone, COUNT(*) AS n FROM products WHERE active = 1 AND zone <> '' GROUP BY zone`),
   planned: db.prepare(`
     SELECT id, code, designation, unit, price, stock, zone FROM products
     WHERE active = 1 AND zone IN (SELECT value FROM json_each(?))`),
-  // what the latest validated inventory found in the zone
-  lastHere: db.prepare(`
-    SELECT c.product_id AS id, SUM(c.qty) AS qty FROM counts c
-    WHERE c.area_id = ? AND c.deleted_at IS NULL AND c.product_id IS NOT NULL
-      AND c.inventory_id = (SELECT MAX(id) FROM inventories)
-    GROUP BY c.product_id`),
-  countedHere: db.prepare(`
-    SELECT c.product_id AS id, p.code, p.designation, p.unit, p.price, p.stock, p.zone,
+  // counts of the zone and its sub-zones, per zone and product
+  countedIn: db.prepare(`
+    SELECT c.area_id, c.product_id AS id, p.code, p.designation, p.unit, p.price, p.stock, p.zone,
            CASE WHEN c.product_id IS NULL THEN c.barcode END AS barcode,
            SUM(c.qty) AS qty, COUNT(*) AS entries, GROUP_CONCAT(DISTINCT c.counter) AS counters, MAX(c.counted_at) AS last_at
     FROM counts c LEFT JOIN products p ON p.id = c.product_id
-    WHERE c.area_id = ? AND ${LIVE}
-    GROUP BY COALESCE(c.product_id, 'b:' || c.barcode)`),
+    WHERE c.area_id IN (SELECT value FROM json_each(?)) AND ${LIVE}
+    GROUP BY c.area_id, COALESCE(c.product_id, 'b:' || c.barcode)`),
+  // what the latest validated inventory found there
+  lastIn: db.prepare(`
+    SELECT c.area_id, c.product_id AS id, SUM(c.qty) AS qty FROM counts c
+    WHERE c.area_id IN (SELECT value FROM json_each(?)) AND c.deleted_at IS NULL AND c.product_id IS NOT NULL
+      AND c.inventory_id = (SELECT MAX(id) FROM inventories)
+    GROUP BY c.area_id, c.product_id`),
   countedElsewhere: db.prepare(`
     SELECT c.product_id AS id, GROUP_CONCAT(DISTINCT a.name) AS areas
     FROM counts c JOIN areas a ON a.id = c.area_id
-    WHERE c.area_id <> ? AND ${LIVE} AND c.product_id IN (SELECT value FROM json_each(?))
+    WHERE c.area_id NOT IN (SELECT value FROM json_each(?)) AND ${LIVE} AND c.product_id IN (SELECT value FROM json_each(?))
     GROUP BY c.product_id`),
+  // counts in progress per zone and product, for the figures of each zone with its sub-zones
+  statsRows: db.prepare(`
+    SELECT c.area_id, COALESCE(c.product_id, 'b:' || c.barcode) AS k, COUNT(*) AS n, SUM(c.qty * p.price) AS value,
+           GROUP_CONCAT(DISTINCT c.counter) AS counters, MAX(c.counted_at) AS last_at
+    FROM counts c LEFT JOIN products p ON p.id = c.product_id
+    WHERE ${LIVE} AND c.area_id IS NOT NULL
+    GROUP BY c.area_id, k`),
 };
 
 const bad = (msg) => Object.assign(new Error(msg), { statusCode: 400 });
@@ -83,24 +87,49 @@ function cleanGeometry(g, name) {
   };
 }
 
-/** Zone (area) id for each zone key: its name, and its code when it has one. */
-function areaKeyMap() {
-  const m = new Map();
-  const areas = q.areaKeys.all();
-  for (const a of areas) if (a.code && zoneKey(a.code)) m.set(zoneKey(a.code), a.id);
-  for (const a of areas) m.set(zoneKey(a.name), a.id); // a name wins over a code
-  return m;
+/** Zones a product's zone text points to (each with its parents, which take in their sub-zones). */
+function zonesOfText(idx, text, withParents = true) {
+  const ids = new Set();
+  for (const z of splitZones(text)) {
+    const a = idx.resolve(z);
+    if (!a) continue;
+    ids.add(a.id);
+    if (withParents) for (const p of idx.ancestors(a.id)) ids.add(p.id);
+  }
+  return ids;
 }
 
-/** Number of active products expected in each zone (area id → n), from the zone column of the import. */
-function plannedCounts() {
-  const keys = areaKeyMap();
+/** Number of active products kept in each zone or its sub-zones (area id → n). */
+function plannedCounts(idx = areaIndex()) {
   const out = {};
-  for (const r of q.productZones.all()) {
-    const ids = new Set(splitZones(r.zone).map((z) => keys.get(zoneKey(z))).filter(Boolean));
-    for (const id of ids) out[id] = (out[id] || 0) + r.n;
-  }
+  for (const r of q.productZones.all()) for (const id of zonesOfText(idx, r.zone)) out[id] = (out[id] || 0) + r.n;
   return out;
+}
+
+/** Figures of each zone with its sub-zones: entries, products, value, counters, last entry. */
+function zoneStats() {
+  const idx = areaIndex();
+  const acc = new Map();
+  const get = (id) => {
+    if (!acc.has(id)) acc.set(id, { area_id: id, entries: 0, own_entries: 0, products: new Set(), value: 0, counters: new Set(), last_at: null });
+    return acc.get(id);
+  };
+  for (const r of q.statsRows.all()) {
+    const targets = [r.area_id, ...idx.ancestors(r.area_id).map((a) => a.id)];
+    targets.forEach((id, i) => {
+      const s = get(id);
+      s.entries += r.n;
+      if (i === 0) s.own_entries += r.n;
+      s.products.add(r.k);
+      s.value += r.value || 0;
+      for (const c of String(r.counters || '').split(',')) if (c) s.counters.add(c);
+      if (!s.last_at || r.last_at > s.last_at) s.last_at = r.last_at;
+    });
+  }
+  return idx.areas.map((a) => {
+    const s = acc.get(a.id) || get(a.id);
+    return { ...s, area: a.name, products: s.products.size, value: Math.round(s.value * 100) / 100, counters: [...s.counters].join(','), subzones: idx.subtree(a.id).length - 1 };
+  });
 }
 
 function readMap() {
@@ -108,32 +137,67 @@ function readMap() {
     floors: q.floors.all().map((f) => ({ id: f.id, name: f.name, level: f.level, ...JSON.parse(f.geometry || '{}') })),
     zones: q.zones.all().map((z) => ({ ...z, points: JSON.parse(z.points), active: !!z.active })),
     planned: plannedCounts(),
+    // nearest parent zone of each zone that has one (area id → parent id)
+    parents: Object.fromEntries([...areaIndex().parent].map(([id, p]) => [id, p.id])),
   };
 }
 
 export default function mapRoutes(adm) {
   adm.get('/api/admin/map', async () => readMap());
 
-  // Products of one zone: those the import puts there (planned) and those counted there, in one list.
+  // Figures of each zone, its sub-zones included.
+  adm.get('/api/admin/map/stats', async () => zoneStats());
+
+  // Products of one zone and its sub-zones: those kept there (products.zone) and those counted there.
+  // Quantities are given per zone (byArea), so the page can narrow the list to one sub-zone.
   adm.get('/api/admin/map/areas/:id/products', async (req, reply) => {
-    const area = q.area.get(Number(req.params.id));
-    if (!area) return reply.code(404).send({ error: 'Zone introuvable' });
-    const keys = areaKeyMap();
-    const zones = q.productZones.all().map((r) => r.zone).filter((zs) => splitZones(zs).some((z) => keys.get(zoneKey(z)) === area.id));
+    const idx = areaIndex();
+    const a = idx.byId.get(Number(req.params.id));
+    if (!a) return reply.code(404).send({ error: 'Zone introuvable' });
+    const subIds = idx.subtree(a.id);
+    const inSub = new Set(subIds);
+    const depth = zoneParts(a.name).length;
+    const order = new Map(treeSort(idx.areas).map((x, i) => [x.id, i]));
+    const subzones = subIds.slice(1).sort((x, y) => order.get(x) - order.get(y)).map((id) => {
+      const s = idx.byId.get(id);
+      return { id, name: zoneParts(s.name).slice(depth).join(SEP), ids: idx.subtree(id), active: !!s.active };
+    });
+    const round = (n) => Math.round(n * 10000) / 10000;
     const rows = new Map();
-    for (const p of q.planned.all(JSON.stringify(zones))) rows.set(p.id, { ...p, planned: true, qty: null, entries: 0 });
-    for (const c of q.countedHere.all(area.id)) {
-      const k = c.id ?? 'b:' + c.barcode;
-      rows.set(k, { ...(rows.get(k) || { planned: false }), ...c, qty: Math.round(c.qty * 10000) / 10000 });
+    // kept there: zone texts that point into the subtree
+    const texts = q.productZones.all().map((r) => r.zone);
+    const where = new Map();
+    for (const t of texts) {
+      const ids = [...zonesOfText(idx, t, false)].filter((id) => inSub.has(id));
+      if (ids.length) where.set(t, ids);
     }
-    for (const l of q.lastHere.all(area.id)) if (rows.has(l.id)) rows.get(l.id).last_qty = Math.round(l.qty * 10000) / 10000;
+    for (const p of q.planned.all(JSON.stringify([...where.keys()]))) {
+      rows.set(p.id, { ...p, planned: true, kept: where.get(p.zone), byArea: {}, entries: 0, qty: null });
+    }
+    for (const c of q.countedIn.all(JSON.stringify(subIds))) {
+      const k = c.id ?? 'b:' + c.barcode;
+      const r = rows.get(k) || { ...c, planned: false, kept: [], byArea: {}, entries: 0, qty: 0, counters: '', last_at: null };
+      if (!rows.has(k)) rows.set(k, r);
+      r.byArea[c.area_id] = { qty: round(c.qty), entries: c.entries };
+      r.entries += c.entries;
+      r.qty = round((r.qty || 0) + c.qty);
+      r.counters = [...new Set([...String(r.counters || '').split(','), ...String(c.counters || '').split(',')].filter(Boolean))].join(',');
+      if (!r.last_at || c.last_at > r.last_at) r.last_at = c.last_at;
+    }
+    for (const l of q.lastIn.all(JSON.stringify(subIds))) {
+      const r = rows.get(l.id);
+      if (!r) continue;
+      r.lastBy = r.lastBy || {};
+      r.lastBy[l.area_id] = round(l.qty);
+      r.last_qty = round((r.last_qty || 0) + l.qty);
+    }
     const missing = [...rows.values()].filter((r) => r.planned && !r.entries).map((r) => r.id);
     if (missing.length) {
-      for (const e of q.countedElsewhere.all(area.id, JSON.stringify(missing))) rows.get(e.id).elsewhere = e.areas;
+      for (const e of q.countedElsewhere.all(JSON.stringify(subIds), JSON.stringify(missing))) rows.get(e.id).elsewhere = e.areas;
     }
-    const list = [...rows.values()].sort((a, b) =>
-      String(a.designation || a.code || a.barcode || '').localeCompare(String(b.designation || b.code || b.barcode || ''), 'fr'));
-    return { area, planned: list.filter((r) => r.planned).length, rows: list };
+    const list = [...rows.values()].sort((x, y) =>
+      String(x.designation || x.code || x.barcode || '').localeCompare(String(y.designation || y.code || y.barcode || ''), 'fr'));
+    return { area: { id: a.id, name: a.name, code: a.code }, planned: list.filter((r) => r.planned).length, subzones, rows: list };
   });
 
   // Delete the whole map: floors and zone polygons. The zones (areas) and their counts stay.
@@ -168,7 +232,7 @@ export default function mapRoutes(adm) {
       return {
         floor: String(z.floor ?? ''),
         area_id: Number(z.area_id) || null,
-        name: typeof z.name === 'string' ? z.name.trim().slice(0, LIMITS.nameLen) : '',
+        name: typeof z.name === 'string' ? cleanZoneName(z.name) : '',
         kind: KINDS.has(z.kind) ? z.kind : 'vente',
         points: cleanPoints(z.points, 3, what),
       };
@@ -191,18 +255,16 @@ export default function mapRoutes(adm) {
       for (const id of existing) if (!keep.has(id)) q.deleteFloor.run(id);
 
       q.clearZones.run();
-      let sort = q.maxAreaSort.get().m;
       for (const z of cleanZones) {
         const floorId = idOf.get(z.floor);
         if (!floorId) throw bad(`${z.name || 'Zone'} : niveau inconnu`);
         let areaId = z.area_id && q.areaById.get(z.area_id) ? z.area_id : null;
         if (!areaId) {
           if (!z.name) throw bad('Une forme du plan n\'est assignée à aucune zone');
-          areaId = q.areaByName.get(z.name)?.id;
-          if (!areaId) {
-            areaId = Number(q.insertArea.run(z.name, ++sort).lastInsertRowid);
-            created.push(z.name);
-          }
+          // a new zone, with its missing parents ("Réserve / Allée 4" also creates "Réserve")
+          const r = ensureAreas([z.name]);
+          areaId = r.ids[0];
+          created.push(...r.created);
         }
         q.insertZone.run(areaId, floorId, z.kind, JSON.stringify(z.points));
       }

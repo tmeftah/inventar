@@ -251,6 +251,8 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 .area-item.cur { border-color: var(--brand); border-width: 2px; }
 .area-item.cur .a-ico { background: var(--brand); color: var(--on-brand); }
 .area-item > svg { color: var(--muted); }
+.area-item.has-kids .a-ico { box-shadow: 3px 3px 0 -1px var(--card), 3px 3px 0 0 var(--line); }
+.area-crumb { padding: .2rem .2rem 0; font-size: .9rem; font-weight: 700; color: var(--muted); }
 .area-item.cur > svg { color: var(--text); }
 
 /* ---------- scanner ---------- */

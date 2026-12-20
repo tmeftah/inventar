@@ -179,7 +179,8 @@ const S = {
   device: LS.get('device') || (() => { const d = uid(); LS.set('device', d); return d; })(),
   name: LS.get('name', ''),
   area: LS.get('area'), // { id, name }
-  areas: [],
+  areas: [], // parents before their sub-zones
+  areaPath: null, // id of the zone whose sub-zones are listed (null: the main zones)
   // products: rows = [id, code, designation, barcode, price, unit]
   products: { v: null, rows: [] },
   byBarcode: new Map(),
@@ -259,7 +260,13 @@ function show(id) {
       .join('');
     if (!names.length) setTimeout(() => $('name').focus(), 50);
   }
-  if (id === 's-area') renderAreas();
+  if (id === 's-area') {
+    // open on the level of the current zone
+    const cur = S.area && S.areas.find((a) => a.id === S.area.id);
+    S.areaPath = cur ? parentArea(cur)?.id ?? null : null;
+    $('area-filter').value = '';
+    renderAreas();
+  }
   if (id === 's-home') renderHome();
   updateThemeColor();
 }
@@ -421,24 +428,68 @@ async function refreshAreas() {
   }
 }
 
+// Zones are nested by name: "Réserve / Allée 1 / Étagère B". The list opens level by level.
+const zParts = (n) => String(n ?? '').split('/').map((p) => p.trim()).filter(Boolean);
+const zKey = (n) => zParts(n).map((p) => norm(p).replace(/[^a-z0-9]+/g, ' ').trim()).join('/');
+const zLeaf = (n) => zParts(n).at(-1) || n;
+/** Nearest existing parent zone (a missing level is skipped). */
+function parentArea(a) {
+  const k = zKey(a.name).split('/');
+  for (let i = k.length - 1; i > 0; i--) {
+    const p = S.areas.find((x) => zKey(x.name) === k.slice(0, i).join('/'));
+    if (p) return p;
+  }
+  return null;
+}
+const childrenOf = (id) => S.areas.filter((a) => (parentArea(a)?.id ?? null) === id);
+/** Zones counted on this phone in a zone or its sub-zones. */
+const mineIn = (a) => { const k = zKey(a.name); return S.recent.filter((c) => { const z = S.areas.find((x) => x.id === c.areaId); return z && (zKey(z.name) === k || zKey(z.name).startsWith(k + '/')); }).length; };
+
+function areaItem(a, i, { open = false, label = null, full = false } = {}) {
+  const cur = S.area && S.area.id === a.id;
+  const kids = open ? childrenOf(a.id).length : 0;
+  const mine = open ? mineIn(a) : S.recent.filter((c) => c.areaId === a.id).length;
+  const parents = zParts(a.name).slice(0, -1).join(' / ');
+  const sub = [full && parents, a.code, kids ? `${kids} ${plural(kids, 'sous-zone', 'sous-zones')}` : '', mine ? `${mine} ${plural(mine, 'saisie', 'saisies')} sur ce téléphone` : '']
+    .filter(Boolean).join(' · ');
+  return `<button class="area-item${cur ? ' cur' : ''}${kids ? ' has-kids' : ''}" type="button" ${kids ? `data-open="${a.id}"` : `data-id="${a.id}"`} style="animation-delay:${Math.min(i, 12) * 25}ms">` +
+    `<span class="a-ico">${esc(initials(a.code || zLeaf(a.name)))}</span>` +
+    `<span class="main"><span class="t">${esc(label || zLeaf(a.name))}</span>${sub ? `<span class="s">${esc(sub)}</span>` : ''}</span>` +
+    `${icon(cur ? 'check' : 'chev')}</button>`;
+}
+
 function renderAreas() {
   const f = norm($('area-filter').value);
   $('area-filter-wrap').hidden = S.areas.length < 8;
   $('area-step').textContent = S.area ? 'Changer de zone' : 'Étape 3 sur 3';
-  const list = S.areas.filter((a) => !f || norm(a.name + ' ' + (a.code || '')).includes(f));
-  $('area-list').innerHTML = list
-    .map((a, i) => {
-      const cur = S.area && S.area.id === a.id;
-      const mine = S.recent.filter((c) => c.areaId === a.id).length;
-      const sub = [a.code, mine ? `${mine} ${plural(mine, 'saisie', 'saisies')} sur ce téléphone` : ''].filter(Boolean).join(' · ');
-      return `<button class="area-item${cur ? ' cur' : ''}" type="button" data-id="${a.id}" style="animation-delay:${Math.min(i, 12) * 25}ms">` +
-        `<span class="a-ico">${esc(initials(a.code || a.name))}</span>` +
-        `<span class="main"><span class="t">${esc(a.name)}</span>${sub ? `<span class="s">${esc(sub)}</span>` : ''}</span>` +
-        `${icon(cur ? 'check' : 'chev')}</button>`;
-    })
-    .join('');
+  if (S.areaPath && !S.areas.some((a) => a.id === S.areaPath)) S.areaPath = null;
+  const at = S.areaPath ? S.areas.find((a) => a.id === S.areaPath) : null;
+  let html = '';
+  if (f) {
+    // search: every level, with its path
+    html = S.areas.filter((a) => norm(a.name + ' ' + (a.code || '')).includes(f)).map((a, i) => areaItem(a, i, { full: true })).join('');
+  } else {
+    if (at) {
+      html += `<div class="area-crumb">${esc(at.name)}</div>` +
+        areaItem(at, 0, { label: `Toute la zone « ${zLeaf(at.name)} »` });
+    }
+    html += childrenOf(at ? at.id : null).map((a, i) => areaItem(a, i + 1, { open: true })).join('');
+  }
+  $('area-list').innerHTML = html;
   $('area-empty').hidden = S.areas.length > 0;
-  $('area-back').hidden = !S.area;
+  $('area-back').hidden = !S.area && !S.areaPath;
+}
+/** Back in the zone list: one level up, else home. */
+function areaBack() {
+  if (S.areaPath) {
+    const at = S.areas.find((a) => a.id === S.areaPath);
+    S.areaPath = at ? parentArea(at)?.id ?? null : null;
+    $('area-filter').value = '';
+    renderAreas();
+    return true;
+  }
+  if (S.area) { show('s-home'); return true; }
+  return false;
 }
 
 // ------------------------------------------------------------------ counts
@@ -1281,6 +1332,15 @@ function bind() {
   $('name-chips').addEventListener('click', (e) => { const b = e.target.closest('[data-name]'); if (b) setName(b.dataset.name); });
 
   $('area-list').addEventListener('click', (e) => {
+    const o = e.target.closest('[data-open]');
+    if (o) {
+      // a zone with sub-zones: show them
+      S.areaPath = Number(o.dataset.open);
+      $('area-filter').value = '';
+      renderAreas();
+      window.scrollTo(0, 0);
+      return;
+    }
     const b = e.target.closest('[data-id]');
     if (!b) return;
     const a = S.areas.find((x) => x.id === Number(b.dataset.id));
@@ -1290,7 +1350,7 @@ function bind() {
     toast(`Zone : ${a.name}`, 'good');
   });
   $('area-filter').addEventListener('input', renderAreas);
-  $('area-back').addEventListener('click', () => show('s-home'));
+  $('area-back').addEventListener('click', areaBack);
 
   // Home
   $('chip-name').addEventListener('click', () => { renderMenu(); openOverlay($('menu')); });
@@ -1400,7 +1460,7 @@ function bind() {
     else if (isOpen($('sheet'))) closeSheet();
     else if (isOpen($('menu'))) closeOverlay($('menu'));
     else if (!$('s-scan').hidden) { stopScanner(); show('s-home'); }
-    else if (!$('s-area').hidden && S.area) show('s-home');
+    else if (!$('s-area').hidden && (S.area || S.areaPath)) areaBack();
     else if (!$('results').hidden) { $('q').value = ''; renderSearch(); }
   });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', updateThemeColor);

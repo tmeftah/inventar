@@ -723,12 +723,15 @@ function applyCountsFilter() {
   const area = $('c-area').value;
   const counter = $('c-counter').value;
   if (!q.length && !dups && !unknown && !edited && !sales && !area && !counter) { t.clearFilter(); return updateCountsInfo(); }
+  // a zone includes its sub-zones
+  const picked = area && area !== 'none' ? S.areas.find((a) => String(a.id) === area) : null;
+  const areaIds = picked ? new Set([picked.id, ...subAreasOf(picked).map((a) => a.id)]) : null;
   t.setFilter((r) => {
     if (dups && !(r._dup > 1)) return false;
     if (sales && !(r.qty < 0)) return false;
     if (unknown && r.product_id) return false;
     if (edited && !r.edited) return false;
-    if (area && (area === 'none' ? r.area_id !== null : String(r.area_id) !== area)) return false;
+    if (area && (area === 'none' ? r.area_id !== null : areaIds ? !areaIds.has(r.area_id) : String(r.area_id) !== area)) return false;
     if (counter && r.counter !== counter) return false;
     if (q.length) {
       const h = norm([r.id, r.counter, r.area, r.code, r.designation, r._barcode, r.note].join(SEP));
@@ -1315,10 +1318,32 @@ async function buildProductsTable() {
 }
 
 // ------------------------------------------------------- zones of a product ("Rayon 1|Réserve")
-const zoneKey = (s) => norm(s).replace(/[^a-z0-9]+/g, ' ').trim();
+// Zones are nested by their name: "Réserve / Allée 1 / Étagère B" is in "Réserve / Allée 1", itself in "Réserve".
+const ZSEP = ' / ';
+const zoneParts = (n) => String(n ?? '').split('/').map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean);
+const zoneLeaf = (n) => zoneParts(n).at(-1) || '';
+const zoneDepth = (n) => Math.max(0, zoneParts(n).length - 1);
+/** Same key as the server: no case, accents or punctuation differences, levels kept by "/". */
+const zoneKey = (s) => zoneParts(s).map((p) => norm(p).replace(/[^a-z0-9]+/g, ' ').trim()).filter(Boolean).join('/');
+/** "Réserve / Allée 1 / B", the parents muted. */
+function zoneLabel(name) {
+  const p = zoneParts(name);
+  return p.length < 2 ? esc(name) : `<span class="zpar">${esc(p.slice(0, -1).join(ZSEP))}${ZSEP}</span>${esc(p.at(-1))}`;
+}
+/** Nearest existing parent zone of a zone name (a missing level is skipped). */
+function parentAreaOf(name) {
+  const k = zoneKey(name).split('/');
+  for (let i = k.length - 1; i > 0; i--) {
+    const p = S.areas.find((a) => zoneKey(a.name) === k.slice(0, i).join('/'));
+    if (p) return p;
+  }
+  return null;
+}
+/** Zones under a zone, at any depth. */
+const subAreasOf = (a) => { const k = zoneKey(a.name) + '/'; return S.areas.filter((x) => zoneKey(x.name).startsWith(k)); };
 function splitZones(v) {
   const seen = new Set();
-  return String(v ?? '').split('|').map((z) => z.trim()).filter((z) => { const k = zoneKey(z); if (!k || seen.has(k)) return false; seen.add(k); return true; });
+  return String(v ?? '').split('|').map((z) => zoneParts(z).join(ZSEP)).filter((z) => { const k = zoneKey(z); if (!k || seen.has(k)) return false; seen.add(k); return true; });
 }
 /** The zone of Zones a product's zone name points to (by name, else by code). */
 function areaOfZone(z) {
@@ -1330,7 +1355,9 @@ function zoneChips(v) {
   if (!zs.length) return '';
   return `<span class="zchips" title="${esc(zs.join(' · '))}">${zs.map((z) => {
     const ok = !S.areas.length || areaOfZone(z);
-    return `<span class="zchip${ok ? '' : ' unk'}"${ok ? '' : ` title="« ${esc(z)} » : aucune zone de ce nom dans Zones"`}>${esc(z)}</span>`;
+    const near = !ok && parentAreaOf(z);
+    const tip = ok ? '' : near ? `« ${z} » n'existe pas encore dans Zones : l'article est montré dans « ${near.name} »` : `« ${z} » : aucune zone de ce nom dans Zones`;
+    return `<span class="zchip${ok ? '' : near ? ' near' : ' unk'}"${tip ? ` title="${esc(tip)}"` : ''}>${zoneLabel(z)}</span>`;
   }).join('')}</span>`;
 }
 
@@ -1360,8 +1387,9 @@ function renderZonePicker() {
     .map((a) => ({ name: a.name, area: a }));
   ZP.items = [...unknown, ...areas].filter((it) => tests.every((t) => t(norm(`${it.name} ${it.area?.code || ''}`))));
   $('zp-list').innerHTML = ZP.items.length
-    ? ZP.items.map((it, i) => `<label class="${zpOn(it) ? 'on' : ''}"><input type="checkbox" data-i="${i}" ${zpOn(it) ? 'checked' : ''}><span class="grow">${esc(it.name)}</span>` +
-        (it.area ? (it.area.code ? `<span class="lvl">${esc(it.area.code)}</span>` : '') : '<span class="warn-t" title="Aucune zone de ce nom dans Zones">inconnue</span>') + `</label>`).join('')
+    ? ZP.items.map((it, i) => `<label class="${zpOn(it) ? 'on' : ''}" title="${esc(it.name)}"><input type="checkbox" data-i="${i}" ${zpOn(it) ? 'checked' : ''}>` +
+        `<span class="grow" style="padding-left:${ZP.q ? 0 : zoneDepth(it.name) * 16}px">${ZP.q || !it.area ? zoneLabel(it.name) : esc(zoneLeaf(it.name))}</span>` +
+        (it.area ? (it.area.code ? `<span class="lvl">${esc(it.area.code)}</span>` : '') : parentAreaOf(it.name) ? '<span class="warn-t" title="Sous-zone pas encore créée dans Zones">à créer</span>' : '<span class="warn-t" title="Aucune zone de ce nom dans Zones">inconnue</span>') + `</label>`).join('')
     : `<p class="muted small">${S.areas.length ? 'Aucune zone ne correspond.' : 'Aucune zone : créez-en dans Zones › Gestion.'}</p>`;
   $('zp-n').textContent = ZP.sel.length ? `${ZP.sel.length} ${pl(ZP.sel.length, 'zone', 'zones')}` : 'Aucune zone';
 }
@@ -1574,7 +1602,20 @@ async function buildAreasTable() {
         width: 46, minWidth: 46, hozAlign: 'center', headerHozAlign: 'center', headerSort: false, resizable: false, cssClass: 'sel-col',
       },
       { title: 'Ordre', field: 'sort', width: 96, sorter: 'number', editor: 'number', cssClass: 'editable' },
-      { title: 'Nom', field: 'name', minWidth: 200, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
+      {
+        title: 'Nom', field: 'name', minWidth: 200, editor: 'input', headerFilter: 'input', cssClass: 'editable',
+        headerTooltip: 'Une sous-zone s\'écrit avec « / » : Réserve / Allée 1 / Étagère A. Double-clic pour renommer : les sous-zones suivent.',
+        // sub-zones indented under their parent; editing shows the whole path
+        formatter: (c) => {
+          const n = c.getValue();
+          const d = zoneDepth(n);
+          return `<span class="ztree" style="padding-left:${d * 20}px" title="${esc(n)}">${d ? '<i class="zbranch"></i>' : ''}${esc(d ? zoneLeaf(n) : n)}</span>`;
+        },
+      },
+      {
+        title: '', width: 44, headerSort: false, hozAlign: 'center', formatter: () => `<span class="open-btn" title="Ajouter des sous-zones">${icon('plus')}</span>`,
+        cellClick: (e, cell) => setAddParent(cell.getRow().getData()),
+      },
       { title: 'Code', field: 'code', width: 120, editor: 'input', cssClass: 'editable' },
       { title: 'Saisies', field: 'entries', width: 108, hozAlign: 'right', sorter: 'number' },
       { title: 'Active', field: 'active', width: 100, hozAlign: 'center', formatter: (c) => `<span class="${c.getValue() ? 'dot-on' : 'dot-off'}" title="Cliquer pour basculer"></span>`, cellClick: (e, cell) => patchArea(cell, { active: !cell.getValue() }) },
@@ -1582,7 +1623,9 @@ async function buildAreasTable() {
         title: '', width: 48, headerSort: false, hozAlign: 'center', formatter: () => `<span class="del-btn" title="Supprimer">${icon('trash')}</span>`,
         cellClick: async (e, cell) => {
           const a = cell.getRow().getData();
-          if (!(await ask(a.entries ? 'Elle a des comptages : elle sera seulement désactivée.' : '', 'Supprimer', `Supprimer « ${a.name} » ?`))) return;
+          const subs = subAreasOf(a).length;
+          const text = [a.entries ? 'Elle a des comptages : elle sera seulement désactivée.' : '', subs ? `Ses ${subs} ${pl(subs, 'sous-zone reste', 'sous-zones restent')}, rattachées au niveau au-dessus.` : ''].filter(Boolean).join(' ');
+          if (!(await ask(text, 'Supprimer', `Supprimer « ${a.name} » ?`))) return;
           try {
             const r = await api(`/api/admin/areas/${a.id}`, { method: 'DELETE' });
             toast(r.deactivated ? 'Zone désactivée (elle a des comptages)' : 'Zone supprimée', 'good');
@@ -1629,10 +1672,22 @@ async function deleteAreas(ids) {
   } catch (e) { fail(e); }
 }
 
+/** "+" on a zone: the next names typed in « Nouvelles zones » become its sub-zones. */
+function setAddParent(a) {
+  S.addParent = a ? a.name : null;
+  const box = $('a-parent');
+  box.hidden = !a;
+  box.innerHTML = a ? `<span>Sous-zones de <b>${zoneLabel(a.name)}</b></span><button class="icon-btn" type="button" id="a-parent-x" title="Ajouter des zones principales">${icon('x')}</button>` : '';
+  if (a) $('a-parent-x').onclick = () => setAddParent(null);
+  $('a-names').placeholder = a ? 'Une sous-zone par ligne\nAllée 1\nAllée 2' : 'Une zone par ligne\nEntrepôt A\nEntrepôt A / Rayon 1\nEntrepôt A / Rayon 2';
+  if (a) $('a-names').focus();
+}
+
 async function patchArea(cell, body) {
   try {
-    await api(`/api/admin/areas/${cell.getRow().getData().id}`, { method: 'PATCH', json: body });
-    toast('Enregistré', 'good');
+    const r = await api(`/api/admin/areas/${cell.getRow().getData().id}`, { method: 'PATCH', json: body });
+    toast(r.moved ? `Enregistré · ${r.moved} ${pl(r.moved, 'sous-zone suit', 'sous-zones suivent')}` : 'Enregistré', 'good');
+    if ('name' in body && typeof ZM !== 'undefined') ZM.loaded = false;
     loadAreas();
   } catch (e) {
     if (cell.getField() in body && 'restoreOldValue' in cell) cell.restoreOldValue();
@@ -1702,6 +1757,8 @@ async function loadZoneBoard() {
     const started = rows.filter((r) => r.entries > 0).length;
     const live = rows.filter(isLive).length;
     $('z-info').innerHTML = `<b>${started}</b> / ${rows.length} ${pl(rows.length, 'zone commencée', 'zones commencées')}` + (live ? ` · <b>${live}</b> en cours` : '');
+    const order = new Map(S.areas.map((a, i) => [a.id, i]));
+    rows.sort((x, y) => (order.get(x.area_id) ?? 1e9) - (order.get(y.area_id) ?? 1e9));
     $('zboard').innerHTML = rows.length
       ? rows
           .map((r, i) => {
@@ -1709,7 +1766,7 @@ async function loadZoneBoard() {
             const st = !r.entries ? ['', 'Non commencée'] : isLive(r) ? ['live', 'En cours'] : ['idle', 'En pause'];
             const counters = String(r.counters || '').split(',').filter(Boolean);
             return `<button class="zcard${r.entries ? '' : ' empty-z'}" data-area="${a ? a.id : ''}" data-n="${r.entries}" style="animation-delay:${Math.min(i, 16) * 30}ms">` +
-              `<div class="zc-top"><b title="${esc(r.area)}">${esc(r.area)}</b><span class="zst ${st[0]}"><i></i>${st[1]}</span></div>` +
+              `<div class="zc-top"><b title="${esc(r.area)}">${zoneLabel(r.area)}</b><span class="zst ${st[0]}"><i></i>${st[1]}</span></div>` +
               `<div class="zc-nums"><div><b>${num(r.entries)}</b><small>${pl(r.entries, 'saisie', 'saisies')}</small></div>` +
               `<div><b>${num(r.products)}</b><small>${pl(r.products, 'article', 'articles')}</small></div>` +
               `<div><b>${money(r.value)}</b><small>valeur</small></div></div>` +
@@ -2078,12 +2135,14 @@ function bind() {
   $('a-clear').addEventListener('click', () => tables.areas.deselectRow());
   $('a-delete-all').addEventListener('click', () => deleteAreas(null));
   $('a-add').addEventListener('click', async () => {
-    const names = $('a-names').value.split('\n').map((s) => s.trim()).filter(Boolean);
+    const names = $('a-names').value.split('\n').map((s) => s.trim()).filter(Boolean)
+      .map((n) => (S.addParent ? `${S.addParent}${ZSEP}${n}` : n));
     if (!names.length) return;
     try {
       const r = await api('/api/admin/areas', { json: { names } });
       toast(`${r.created.length} ${pl(r.created.length, 'ajoutée', 'ajoutées')}` + (r.skipped.length ? `, ${r.skipped.length} ${pl(r.skipped.length, 'existait déjà', 'existaient déjà')}` : ''), 'good');
       $('a-names').value = '';
+      if (typeof ZM !== 'undefined') ZM.loaded = false;
       loadAreas();
     } catch (e) { fail(e); }
   });

@@ -662,6 +662,17 @@ i.zm-prog > i { display: block; height: 100%; border-radius: 3px; background: va
 .zm-plist { flex: 1; min-height: 0; overflow: auto; }
 .zm-pempty { padding: 12px 16px; margin: 0; }
 .zm-pempty p { margin: 0 0 6px; }
+.zm-psub { font: inherit; font-size: 12.5px; font-weight: 700; height: 32px; padding: 0 8px; max-width: 240px; }
+.zm-pwhere .zchip { font-size: 11.5px; }
+.zm-subs { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow: auto; margin: 0 -6px; }
+.zm-sub { font: inherit; font-size: 13px; font-weight: 650; display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; border: 1px solid transparent; border-radius: 7px; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.zm-sub:hover { background: var(--hover); border-color: var(--line); }
+.zm-sub.on { background: var(--sel); border-color: var(--accent-line); }
+.zm-sub .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); }
+.zdot.z-idle { background: var(--accent); }
+.zdot.z-live { background: var(--good); }
+.zm-in { flex: none; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; color: var(--muted); background: var(--sunk); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .zm-ptable { width: 100%; border-collapse: collapse; font-size: 13px; }
 .zm-ptable th { position: sticky; top: 0; z-index: 1; background: var(--card); text-align: left; font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); padding: 7px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .zm-ptable td { padding: 6px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
@@ -680,6 +691,15 @@ i.zm-prog > i { display: block; height: 100%; border-radius: 3px; background: va
 .zchips { display: flex; gap: 4px; overflow: hidden; }
 .zchip { flex: none; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--chip, var(--seg)); color: var(--text); border: 1px solid var(--line); }
 .zchip.unk { background: var(--warn-bg); color: var(--warn-text); border-color: var(--warn-line); }
+.zpar { color: var(--muted); font-weight: 500; }
+.zchip.near { border-style: dashed; }
+.ztree { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zbranch { flex: none; width: 10px; height: 10px; margin-top: -6px; border-left: 1.5px solid var(--line-strong); border-bottom: 1.5px solid var(--line-strong); border-bottom-left-radius: 3px; }
+.a-parent { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border-radius: var(--r-s); background: var(--accent-soft); border: 1px solid var(--accent-line); font-size: 13px; }
+.a-parent span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.a-parent .icon-btn { width: 28px; height: 28px; box-shadow: none; }
+.a-parent .icon-btn svg { width: 14px; height: 14px; }
+.a-hint { margin: 0; line-height: 1.5; }
 .zonepop { width: 300px; display: flex; flex-direction: column; gap: 8px; }
 .zp-list { display: flex; flex-direction: column; max-height: 320px; overflow: auto; margin: 0 -4px; }
 .zp-list label { display: flex; flex-direction: row; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px; color: var(--text); user-select: none; }
