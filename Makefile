@@ -14,7 +14,7 @@ LAN_IP  := $(shell hostname -I 2>/dev/null | awk '{print $$1}')
 .PHONY: help setup install env-check data \
         dev dev-https dev-http dev-local dev-local-https dev-local-http dev-down dev-logs cert emulator \
         build prod up down restart logs ps shell update \
-        backup restore barcodes clean
+        backup restore barcodes demo-dxf test clean
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z_ -]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -113,6 +113,12 @@ restore: ## Restore a backup: make restore FILE=data/backups/xyz.db
 	rm -f data/inventar.db-wal data/inventar.db-shm
 	cp "$(FILE)" data/inventar.db
 	$(PROD) start app
+
+demo-dxf: ## Write the demo DXF (hardware store, 3 levels) to public/admin/demo/
+	node scripts/demo-dxf.js
+
+test: ## Run the tests
+	node --test "test/**/*.test.js"
 
 barcodes: ## Printable barcode labels: make barcodes CSV=products.csv [OUT=barcodes.html]
 	@test -n "$(CSV)" || { echo "Usage: make barcodes CSV=path/to/products.csv [OUT=barcodes.html]"; exit 1; }

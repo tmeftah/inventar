@@ -103,6 +103,27 @@ const migrations = [
   ALTER TABLE counts ADD COLUMN inventory_id INTEGER REFERENCES inventories(id);
   CREATE INDEX idx_counts_inventory ON counts(inventory_id);
   `,
+  // Zone map: floors (levels of the building) with their plan, and the polygons of the zones on them.
+  // Coordinates are metres. A zone (area) may have several polygons, on one or more floors.
+  `
+  CREATE TABLE floors (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    level      INTEGER NOT NULL DEFAULT 0,  -- -1 basement, 0 ground floor, 1 first floor…
+    geometry   TEXT NOT NULL DEFAULT '{}',  -- JSON { outline: [[x,y]…] | null, walls: [[[x,y]…]…], fixtures: [[[x,y]…]…] }
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+
+  CREATE TABLE map_zones (
+    id       INTEGER PRIMARY KEY,
+    area_id  INTEGER NOT NULL REFERENCES areas(id) ON DELETE CASCADE,
+    floor_id INTEGER NOT NULL REFERENCES floors(id) ON DELETE CASCADE,
+    kind     TEXT NOT NULL DEFAULT 'vente', -- 'vente' (sales floor), 'reserve' (storage) or 'autre'
+    points   TEXT NOT NULL                  -- JSON [[x,y]…], closed polygon
+  );
+  CREATE INDEX idx_map_zones_area  ON map_zones(area_id);
+  CREATE INDEX idx_map_zones_floor ON map_zones(floor_id);
+  `,
 ];
 
 function migrate() {

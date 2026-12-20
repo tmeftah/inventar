@@ -12,7 +12,7 @@
     "start": "node server/index.js",
     "dev": "node --watch-path=server server/index.js",
     "backup": "node scripts/backup.js",
-    "test": "node --test test/"
+    "test": "node --test \"test/**/*.test.js\""
   },
   "dependencies": {
     "@fastify/compress": "^9.4.2",

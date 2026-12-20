@@ -112,8 +112,9 @@ All data is in `./data` (`inventar.db` plus `backups/`). The app also writes an 
 6. **Admin → Contrôle** (checking the count in progress, before validation): totals per product (with expected stock, *Attendu*, and the difference), per product and area, per area, or per counter. For products and areas, choose *Counted*, *Not counted* or *All*. *Compté (net)* is counted minus sold; *Ventes* shows what was sold during the count. *Export Excel* writes all these views plus the raw entries into one workbook.
 7. **Find anything:** *Ctrl K* (⌘K on a Mac), or the search box in the sidebar, opens a search over products and commands (open a tab, filter counts, show sales, export…). Picking a product opens its **panel**: net count against expected stock, sales, value, totals per area and every entry with who counted it and when. The panel can show its entries in Counts, edit the product or add an entry. The panel also opens from a product's name in Counts, from a row in Contrôle or from the arrow at the start of a row in Products.
 8. **Admin → Areas → Avancement:** one card per area with entries, products, value, who is counting and when the last entry came in. *En cours* means an entry in the last 10 minutes. Click a card to see its entries. *Gestion* is the area list as before. The sidebar sets the theme (auto, light, dark).
-9. **Tables:** every column has a filter. Number columns take `5`, `>0`, `<=10`, `<>0` or a range `2..8`. The columns button shows or hides columns. To change the order, drag a column header, or drag a line in the columns menu. Choice and order are kept in this browser, per table (and per Contrôle view); *Réinitialiser* in the menu brings back the defaults. In Counts the default order puts what was counted first: code, name, quantity, then area, counter and date. *Clear filters* resets the filters.
-10. **Validate the count → current inventory (Admin → Inventaire).** When counting is finished and checked, click *Valider l'inventaire*. The dialog first lists what still needs attention:
+9. **Admin → Areas → Plan 3D:** the building's floors stacked in 3D, each zone coloured by its counting state (grey not started, blue started, green counted in the last 10 minutes; storage zones are hatched). Hover a zone for its figures, click it for its panel, double-click it to see its entries. Drag to turn, Shift+drag or right-drag to move, wheel to zoom. The floor list brings one floor forward (the floors above lift away); *Vente / Réserve* highlights the sales floor or the storage; the slider sets the gap between floors. See [Zone map](#zone-map-plan-3d) for drawing and DXF import.
+10. **Tables:** every column has a filter. Number columns take `5`, `>0`, `<=10`, `<>0` or a range `2..8`. The columns button shows or hides columns. To change the order, drag a column header, or drag a line in the columns menu. Choice and order are kept in this browser, per table (and per Contrôle view); *Réinitialiser* in the menu brings back the defaults. In Counts the default order puts what was counted first: code, name, quantity, then area, counter and date. *Clear filters* resets the filters.
+11. **Validate the count → current inventory (Admin → Inventaire).** When counting is finished and checked, click *Valider l'inventaire*. The dialog first lists what still needs attention:
     - entries with an unknown barcode, which go into no stock;
     - products with a negative total (more sold than counted);
     - when the last entry came in, so you can make sure every phone has sent everything.
@@ -125,8 +126,33 @@ All data is in `./data` (`inventar.db` plus `backups/`). The app also writes an 
     - the entries are archived with the inventory and *Comptages* is empty again, ready for the next count. The stock just validated becomes the expected stock (*Attendu*) of that next count.
 
     The **Inventaire** tab shows the current inventory: value, quantity and one line per product, filterable by *Comptés*, *Non comptés* and *Écarts* (stock changed). Earlier inventories are in the list at the top left. Each one exports to Excel or CSV. *Annuler la validation* (latest inventory only) puts back the stocks from before and returns its entries to *Comptages*. Phones keep working during and after validation: entries that arrive after it start the next count.
-11. **Abandon a count:** Settings → *Abandonner le comptage* deletes the entries not yet validated (after an automatic backup). Validated inventories, products and areas stay.
+12. **Abandon a count:** Settings → *Abandonner le comptage* deletes the entries not yet validated (after an automatic backup). Validated inventories, products and areas stay.
    Settings → *Delete all products* (or the bin in Products) empties the product list, after a backup. Counts are kept as unknown barcodes and are linked again when matching products are imported.
+
+## Zone map (Plan 3D)
+
+The map places the zones on the floors of the building. It is optional: zones work as before without it, and the phone app does not use it.
+
+**Draw** (*Modifier le plan*): the map turns to a top view of one floor. Tools (left, with their key): select **V**, zone rectangle **R**, zone polygon **P**, shelving **E**, wall **M**, floor outline **C**. Corners snap to 0.5 m and to existing corners (hold Alt to place freely, Shift for straight or 45° lines). Select a shape to move it, drag a corner to reshape it, double-click an edge to add a corner, right-click a corner to remove it, Delete to remove the shape, Ctrl+Z to undo. *Zones à placer* lists the zones not yet on the map: pick one, then draw it. A zone drawn with a new name creates that zone when the map is saved. Floors are added with **+** and named and numbered in the side panel (−1 basement, 0 ground floor, 1 first floor…). Nothing is stored until *Enregistrer le plan*.
+
+**Import a DXF** (*Importer DXF*, or drop the file on the map): ASCII DXF from AutoCAD, LibreCAD, DraftSight, BricsCAD… (R12 to 2018). The file is read in the browser. The dialog lists the layers. Each layer gets a floor and a role, guessed from its name and changeable:
+
+| Role | Layer name contains | What is used |
+|---|---|---|
+| Zones · vente / réserve | `ZONE` (+ `RESERVE`, `STOCK`, `STORAGE` for storage) | closed polylines; the zone's name is the text written inside it |
+| Murs | `MUR`, `WALL`, `CLOISON` | lines and polylines, drawn as low walls |
+| Rayonnages | `RAYONNAGE`, `ETAGERE`, `RACK`, `GONDOLE`, `SHELF` | closed shapes, drawn as shelving blocks (blocks/INSERTs are expanded) |
+| Contour du niveau | `CONTOUR`, `OUTLINE`, `DALLE` | the largest closed shape = the floor slab |
+| Noms des zones | `TEXT`, `LABEL`, `NOM` | texts that name the zones |
+
+The floor comes from the start of the layer name, before `_`: `N-1_…`, `N0_…`, `N1_…`, `RDC_…`, `SS_…`, `ETAGE2_…`, `R+1_…`. A file without floors in its layer names goes on one floor, which is set in the dialog. Floors drawn side by side in the file are put back on top of each other. Units come from the file (`$INSUNITS`), or are guessed and can be changed. Zones whose name matches an existing zone are linked to it, so their counts show on the map at once. *Remplacer seulement ces niveaux* keeps the other floors of the current map, for one file per floor.
+
+**Demo:** `public/admin/demo/quincaillerie-3-niveaux.dxf` is a hardware store on three levels, 60 × 40 m:
+- **basement (N-1):** storage only (timber, pallet racks, hazardous goods, paint, small parts, returns);
+- **ground floor (N0):** the sales floor at the front (entrance and checkouts, tools, hardware, electrical, plumbing, paint, locks) and storage at the back (back store, loading dock);
+- **first floor (N1):** sales (garden, bathroom, lighting, storage furniture, joinery, decoration), a mezzanine stock and a back store room.
+
+The empty map offers it as *Essayer avec la démo*. `make demo-dxf` writes it again from `scripts/demo-dxf.js`.
 
 ## Look and readability
 
@@ -177,10 +203,16 @@ server/            Fastify app
   routes/counter.js  phone API (login, areas, products, sync)
   routes/admin.js    admin API
   routes/inventory.js  validation of the count, inventory history, undo, inventory export
+  routes/map.js    zone map: floors and zone polygons
 public/app/        phone PWA (index.html, app.js, app.css, sw.js)
   fonts/           Atkinson Hyperlegible Next + Mono (SIL OFL, see OFL.txt), also used by the admin
 public/admin/      admin UI (Tabulator grids)
+  zonemap.js       Plan 3D: canvas 3D view, editor, DXF import dialog
+  dxf.js           DXF reader (no dependency)
+  demo/            demo DXF (hardware store on 3 levels)
 scripts/backup.js  CLI backup
+scripts/demo-dxf.js  writes the demo DXF
+test/              node --test (npm test)
 ```
 
 ## Security

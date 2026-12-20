@@ -35,7 +35,7 @@ const sql = {
     GROUP BY c.area_id, COALESCE(c.product_id, 'b:' || c.barcode)
     ORDER BY a.sort, a.name COLLATE NOCASE, 2`,
   area: `
-    SELECT a.name AS area, a.code AS area_code, COUNT(c.id) AS entries,
+    SELECT a.id AS area_id, a.name AS area, a.code AS area_code, COUNT(c.id) AS entries,
            COUNT(DISTINCT COALESCE(c.product_id, 'b:' || c.barcode)) AS products,
            COALESCE(SUM(c.qty), 0) AS qty, COALESCE(SUM(c.qty * p.price), 0) AS value,
            GROUP_CONCAT(DISTINCT c.counter) AS counters,

@@ -9,6 +9,8 @@
   <link rel="stylesheet" href="/admin/admin.css">
   <script src="/vendor/tabulator/js/tabulator.min.js" defer></script>
   <script src="/admin/admin.js" defer></script>
+  <script src="/admin/dxf.js" defer></script>
+  <script src="/admin/zonemap.js" defer></script>
 </head>
 <body>
   <!-- Icons (stroke, 24×24) -->
@@ -303,13 +305,50 @@
         <div class="toolbar zone-head">
           <div class="seg" id="z-view">
             <button data-view="board" class="active"><svg style="width:14px;height:14px;vertical-align:-2px;margin-right:4px"><use href="#i-grid"/></svg>Avancement</button>
+            <button data-view="map"><svg style="width:14px;height:14px;vertical-align:-2px;margin-right:4px"><use href="#i-layers"/></svg>Plan 3D</button>
             <button data-view="manage">Gestion</button>
           </div>
           <span class="pill" id="z-info"></span>
           <span class="spacer"></span>
+          <button class="btn" id="zm-import" hidden title="Importer un plan DXF (AutoCAD, LibreCAD, DraftSight…)"><svg><use href="#i-upload"/></svg>Importer DXF</button>
+          <button class="btn" id="zm-edit" hidden><svg><use href="#i-pen"/></svg>Modifier le plan</button>
+          <button class="btn" id="zm-cancel" hidden>Annuler</button>
+          <button class="btn primary" id="zm-save" hidden>Enregistrer le plan</button>
+          <input type="file" id="zm-file" accept=".dxf" hidden>
           <button class="icon-btn" id="z-refresh" title="Actualiser"><svg><use href="#i-refresh"/></svg></button>
         </div>
         <div class="zboard" id="zboard"></div>
+        <div class="zmap" id="zmap" hidden>
+          <div class="zm-stage" id="zm-stage">
+            <canvas id="zm-canvas"></canvas>
+            <div class="zm-bar">
+              <div class="zm-floors" id="zm-floors"></div>
+              <span class="spacer"></span>
+              <div class="zm-view-ctl" id="zm-view-ctl">
+                <div class="seg" id="zm-filter" title="Zones à mettre en avant">
+                  <button data-kind="all" class="active">Tout</button><button data-kind="vente">Vente</button><button data-kind="reserve">Réserve</button>
+                </div>
+                <label class="zm-range" title="Écart entre les niveaux"><svg><use href="#i-layers"/></svg><input type="range" id="zm-gap" min="3" max="60" step="1" value="12"></label>
+                <button class="icon-btn" id="zm-top" title="Vue de dessus / vue 3D"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/></svg></button>
+                <button class="icon-btn" id="zm-fit" title="Tout voir"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+              </div>
+            </div>
+            <div class="zm-tools" id="zm-tools" hidden></div>
+            <div class="zm-hint" id="zm-hint" hidden></div>
+            <div class="zm-tip" id="zm-tip" hidden></div>
+            <div class="zm-empty" id="zm-empty" hidden>
+              <div class="k-ico"><svg><use href="#i-layers"/></svg></div>
+              <h3>Pas encore de plan</h3>
+              <p class="muted">Importez le plan du magasin en DXF (un calque par niveau et par rôle, par ex. <code>N0_MURS</code>, <code>N0_ZONES_VENTE</code>, <code>N-1_ZONES_RESERVE</code>) ou dessinez les zones vous-même.</p>
+              <div class="row">
+                <button class="btn primary" id="zm-start-import"><svg><use href="#i-upload"/></svg>Importer un DXF</button>
+                <button class="btn" id="zm-start-draw"><svg><use href="#i-pen"/></svg>Dessiner</button>
+              </div>
+              <button class="link" id="zm-start-demo">Essayer avec la démo : quincaillerie sur 3 niveaux</button>
+            </div>
+          </div>
+          <aside class="zm-side" id="zm-side"></aside>
+        </div>
         <div class="split" id="z-manage" hidden>
           <div class="card add-areas">
             <h3><svg><use href="#i-plus"/></svg>Nouvelles zones</h3>
@@ -437,6 +476,42 @@
       <div class="row">
         <button class="btn primary" value="ok" id="v-go">Valider</button>
         <button class="btn" value="cancel" formnovalidate>Annuler</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Importer un plan DXF -->
+  <dialog id="d-dxf" class="d-dxf">
+    <form method="dialog" id="f-dxf">
+      <div class="d-head"><div class="k-ico"><svg><use href="#i-layers"/></svg></div><h3>Importer un plan DXF</h3></div>
+      <p class="small" id="dx-info"></p>
+      <p class="muted small">Chaque calque est rangé sur un niveau avec un rôle, deviné d'après son nom (<code>N-1_MURS</code>, <code>RDC_ZONES_VENTE</code>, <code>ETAGE1_RAYONNAGES</code>…). Une zone est une forme fermée ; son nom est le texte écrit dedans.</p>
+      <div class="dx-cols">
+        <div>
+          <h4>Niveaux</h4>
+          <table class="dx-table" id="dx-floors"></table>
+          <div class="dx-opts">
+            <label>Unités du dessin <select id="dx-units">
+              <option value="6">mètres</option><option value="5">centimètres</option><option value="4">millimètres</option>
+              <option value="14">décimètres</option><option value="2">pieds</option><option value="1">pouces</option>
+            </select></label>
+            <label>Plan actuel <select id="dx-mode">
+              <option value="replace">Remplacer tout le plan</option>
+              <option value="merge">Remplacer seulement ces niveaux</option>
+            </select></label>
+          </div>
+        </div>
+        <div>
+          <h4>Calques</h4>
+          <div class="dx-scroll"><table class="dx-table" id="dx-layers"></table></div>
+        </div>
+      </div>
+      <p class="error" id="dx-err"></p>
+      <div class="row">
+        <button class="btn primary" value="ok">Importer</button>
+        <button class="btn" value="cancel" formnovalidate>Annuler</button>
+        <span class="spacer"></span>
+        <span class="muted small" id="dx-sum"></span>
       </div>
     </form>
   </dialog>

@@ -18,6 +18,7 @@ import {
 import { readCsvBuffer, suggestMapping, inspectRows, parseNumber, cleanBarcodes, FIELDS } from '../csv.js';
 import { summary, buildWorkbook, summaryCsv } from '../reports.js';
 import inventoryRoutes from './inventory.js';
+import mapRoutes from './map.js';
 
 const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const ids = (v) => (Array.isArray(v) ? v.map(Number).filter((n) => Number.isInteger(n) && n > 0) : []);
@@ -141,6 +142,7 @@ export default async function adminRoutes(app) {
     adm.get('/api/admin/stats', async () => q.stats.get());
 
     inventoryRoutes(adm);
+    mapRoutes(adm);
 
     // -------------------------------------------------------------- counts
     adm.get('/api/admin/counts', async (req) => (req.query.deleted === '1' ? q.countsAll.all() : q.counts.all()));

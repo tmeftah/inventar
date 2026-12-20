@@ -388,7 +388,7 @@ function switchTab(tab) {
   if (tab === 'summary') loadSummary();
   if (tab === 'inventory') { tables.inventory && tables.inventory.redraw(); loadInventory(); }
   if (tab === 'products') loadProducts();
-  if (tab === 'areas') { loadAreas(); if (S.zoneView === 'board') loadZoneBoard(); }
+  if (tab === 'areas') { loadAreas(); if (S.zoneView === 'board') loadZoneBoard(); if (S.zoneView === 'map') zmShow(); }
   loadStats();
 }
 
@@ -857,6 +857,7 @@ async function openAdd(code = '') {
 // Auto-refresh, but never while the admin is selecting, editing or in a dialog.
 setInterval(() => {
   if (S.tab === 'areas' && S.zoneView === 'board' && !document.hidden) { loadZoneBoard(); return; }
+  if (S.tab === 'areas' && S.zoneView === 'map' && !document.hidden) { zmRefresh(); return; }
   if (S.tab !== 'counts' || !$('c-auto').checked || S.editing || document.hidden) return;
   if (selected().length || document.querySelector('dialog[open]')) return;
   loadCounts(true);
@@ -1578,8 +1579,11 @@ function setZoneView(view) {
   document.querySelectorAll('#z-view button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
   $('zboard').hidden = view !== 'board';
   $('z-manage').hidden = view !== 'manage';
+  $('zmap').hidden = view !== 'map';
   $('z-info').hidden = view !== 'board';
+  zmEditBar();
   if (view === 'board') loadZoneBoard();
+  else if (view === 'map') zmShow();
   else loadAreas().then(() => tables.areas && tables.areas.redraw(true));
 }
 
@@ -1653,6 +1657,7 @@ function commands() {
     cmd('Aller à', 'stock', 'Inventaire validé (stock actuel)', () => switchTab('inventory')),
     cmd('Aller à', 'products', 'Articles', () => switchTab('products')),
     cmd('Aller à', 'grid', 'Zones · avancement', () => { switchTab('areas'); setZoneView('board'); }),
+    cmd('Aller à', 'layers', 'Zones · plan 3D', () => { switchTab('areas'); setZoneView('map'); }),
     cmd('Aller à', 'settings', 'Paramètres', () => switchTab('settings')),
     cmd('Actions', 'check', 'Valider l\'inventaire', () => { switchTab('inventory'); openValidate(); }),
     cmd('Actions', 'plus', 'Nouvelle saisie', () => { switchTab('counts'); openAdd(); }),
@@ -1781,7 +1786,7 @@ function bindNew() {
   $('dr-add').addEventListener('click', () => { const p = S.insp; $('drawer').close(); switchTab('counts'); openAdd(p.code); });
 
   $('z-view').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) setZoneView(b.dataset.view); });
-  $('z-refresh').addEventListener('click', (e) => { spinOnce(e.currentTarget); S.zoneView === 'board' ? loadZoneBoard() : loadAreas(); });
+  $('z-refresh').addEventListener('click', (e) => { spinOnce(e.currentTarget); S.zoneView === 'board' ? loadZoneBoard() : S.zoneView === 'map' ? zmRefresh() : loadAreas(); });
   $('zboard').addEventListener('click', (e) => {
     const c = e.target.closest('.zcard');
     if (!c) return;
