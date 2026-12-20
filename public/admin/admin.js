@@ -62,7 +62,7 @@ function toast(msg, kind = '') {
   t.className = 'toast ' + kind;
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), kind === 'bad' ? 5000 : 2500);
+  toastTimer = setTimeout(() => (t.hidden = true), Math.max(kind === 'bad' ? 5000 : 2500, String(msg).length * 55)); // long messages stay longer
 }
 
 async function api(path, { method, json, body, headers } = {}) {
@@ -1269,6 +1269,7 @@ async function buildProductsTable() {
       { title: 'Prix', field: 'price', width: 100, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => price3(c.getValue()), ...NUM_FILTER },
       { title: 'Unité', field: 'unit', width: 92, editor: 'input', cssClass: 'editable', headerFilter: 'input' },
       { title: 'Stock', field: 'stock', width: 110, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => num(c.getValue()), ...NUM_FILTER },
+      { title: 'Zone', field: 'zone', width: 150, editor: 'input', headerFilter: 'input', cssClass: 'editable', tooltip: () => 'Zone où l\'article est rangé : son nom ou son code dans Zones. L\'article apparaît alors dans cette zone sur le plan 3D.' },
       { title: 'Saisies', field: 'entries', width: 108, hozAlign: 'right', sorter: 'number', ...NUM_FILTER },
       {
         title: 'Infos compl.', field: 'extra', minWidth: 140, headerSort: false, headerFilter: 'input',
@@ -1306,6 +1307,7 @@ async function patchProduct(cell, body) {
     const p = await api(`/api/admin/products/${row.getData().id}`, { method: 'PATCH', json: body });
     row.update({ ...p, entries: row.getData().entries });
     row.reformat();
+    if ('zone' in body && typeof ZM !== 'undefined') ZM.loaded = false;
     toast(p.linked ? `Enregistré · ${p.linked} ${pl(p.linked, 'saisie inconnue reliée', 'saisies inconnues reliées')}` : 'Enregistré', 'good');
     if (p.linked) loadStats();
   } catch (e) {
@@ -1352,7 +1354,7 @@ async function previewImport(file) {
   try {
     preview = await api('/api/admin/products/preview', { body: file, headers: { 'Content-Type': 'text/csv' } });
   } catch (e) { $('p-file').value = ''; return fail(e); }
-  const labels = { code: 'Code *', designation: 'Désignation', barcode: 'Code-barres', price: 'Prix', unit: 'Unité', stock: 'Stock' };
+  const labels = { code: 'Code *', designation: 'Désignation', barcode: 'Code-barres', price: 'Prix', unit: 'Unité', stock: 'Stock', zone: 'Zone / emplacement' };
   $('i-file').textContent = `« ${file.name} »`;
   $('i-meta').textContent = `${num(preview.rowCount)} lignes · ${preview.headers.length} colonnes · ${preview.encoding} · « ${preview.delimiter === '\t' ? 'TAB' : preview.delimiter} »`;
   $('i-map').innerHTML = preview.fields
@@ -1387,7 +1389,11 @@ async function runImport() {
       body: importFile,
       headers: { 'Content-Type': 'text/csv' },
     });
-    toast(`Importation : ${r.inserted} ${pl(r.inserted, 'nouveau', 'nouveaux')}, ${r.updated} ${pl(r.updated, 'mis à jour', 'mis à jour')}${r.skipped ? `, ${r.skipped} ${pl(r.skipped, 'ignoré', 'ignorés')}` : ''}${r.deactivated ? `, ${r.deactivated} ${pl(r.deactivated, 'désactivé', 'désactivés')}` : ''}${r.linked ? `, ${r.linked} ${pl(r.linked, 'saisie inconnue reliée', 'saisies inconnues reliées')}` : ''}`, 'good');
+    const zoneNote = r.zones && r.zones.unknown
+      ? ` · ${r.zones.unknown} ${pl(r.zones.unknown, 'zone du fichier ne correspond', 'zones du fichier ne correspondent')} à aucune zone (${r.zones.sample.map((z) => `« ${z} »`).join(', ')}${r.zones.unknown > r.zones.sample.length ? '…' : ''}) : créez-les dans Zones › Gestion pour voir leurs articles sur le plan`
+      : '';
+    toast(`Importation : ${r.inserted} ${pl(r.inserted, 'nouveau', 'nouveaux')}, ${r.updated} ${pl(r.updated, 'mis à jour', 'mis à jour')}${r.skipped ? `, ${r.skipped} ${pl(r.skipped, 'ignoré', 'ignorés')}` : ''}${r.deactivated ? `, ${r.deactivated} ${pl(r.deactivated, 'désactivé', 'désactivés')}` : ''}${r.linked ? `, ${r.linked} ${pl(r.linked, 'saisie inconnue reliée', 'saisies inconnues reliées')}` : ''}${zoneNote}`, zoneNote ? 'bad' : 'good');
+    if (typeof ZM !== 'undefined') ZM.loaded = false;
     cancelImport();
     loadProducts();
     loadStats();
@@ -1411,6 +1417,7 @@ function openProductDialog(pre = {}) {
     $('n-barcode').value = pre.barcode || '';
     $('n-hint').textContent = pre.hint || '';
     $('n-hint').hidden = !pre.hint;
+    $('n-zones').innerHTML = S.areas.filter((a) => a.active).map((a) => `<option value="${esc(a.name)}">`).join('');
     let created = null;
     $('f-product').onsubmit = async (e) => {
       if (e.submitter?.value !== 'ok') return;
@@ -1418,7 +1425,7 @@ function openProductDialog(pre = {}) {
       $('n-err').textContent = '';
       try {
         created = await api('/api/admin/products', {
-          json: { code: $('n-code').value, designation: $('n-designation').value, barcode: $('n-barcode').value, price: $('n-price').value, unit: $('n-unit').value, stock: $('n-stock').value },
+          json: { code: $('n-code').value, designation: $('n-designation').value, barcode: $('n-barcode').value, price: $('n-price').value, unit: $('n-unit').value, stock: $('n-stock').value, zone: $('n-zone').value },
         });
         d.close('ok');
       } catch (err) { $('n-err').textContent = err.message; }
@@ -1646,7 +1653,7 @@ async function openInspector(ref) {
 
   $('dr-title').textContent = p.designation || p.code;
   $('dr-sub').innerHTML = [`<span class="code">${esc(p.code)}</span>`, p.barcode ? `<span class="code">${esc(p.barcode.replace(/\|/g, ' · '))}</span>` : '',
-    has(p.price) ? `<span>${price3(p.price)}${p.unit ? ' / ' + esc(p.unit) : ''}</span>` : '', p.active ? '' : '<span class="badge del">inactif</span>'].filter(Boolean).join('');
+    has(p.price) ? `<span>${price3(p.price)}${p.unit ? ' / ' + esc(p.unit) : ''}</span>` : '', p.zone ? `<span title="Zone où l'article est rangé">Zone ${esc(p.zone)}</span>` : '', p.active ? '' : '<span class="badge del">inactif</span>'].filter(Boolean).join('');
 
   const pct = has(p.stock) && p.stock > 0 ? (net / p.stock) * 100 : null;
   const gauge = pct === null ? '' : `<div class="gauge"><div class="bar"><i class="${pct > 100 ? 'over' : ''}" style="width:0%" data-w="${Math.max(0, Math.min(100, pct))}"></i></div>` +

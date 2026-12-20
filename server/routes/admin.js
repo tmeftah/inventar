@@ -15,7 +15,7 @@ import {
   ADMIN_COOKIE,
   ADMIN_COOKIE_MAX_AGE,
 } from '../auth.js';
-import { readCsvBuffer, suggestMapping, inspectRows, parseNumber, cleanBarcodes, FIELDS } from '../csv.js';
+import { readCsvBuffer, suggestMapping, inspectRows, parseNumber, cleanBarcodes, zoneKey, FIELDS } from '../csv.js';
 import { summary, buildWorkbook, summaryCsv } from '../reports.js';
 import inventoryRoutes from './inventory.js';
 import mapRoutes from './map.js';
@@ -55,7 +55,7 @@ const q = {
   maxAreaSort: db.prepare('SELECT COALESCE(MAX(sort), 0) AS m FROM areas'),
 
   products: db.prepare(`
-    SELECT p.id, p.code, p.designation, p.barcode, p.price, p.unit, p.stock, p.active, p.updated_at,
+    SELECT p.id, p.code, p.designation, p.barcode, p.price, p.unit, p.stock, p.zone, p.active, p.updated_at,
            p.extra,
            (SELECT COUNT(*) FROM counts c WHERE c.product_id = p.id AND c.deleted_at IS NULL AND c.inventory_id IS NULL) AS entries
     FROM products p ORDER BY p.code`),
@@ -347,6 +347,7 @@ export default async function adminRoutes(app) {
             const v = (r[col[f]] ?? '').trim();
             if (f === 'price' || f === 'stock') rec[f] = parseNumber(v);
             else if (f === 'barcode') rec[f] = cleanBarcodes(v);
+            else if (f === 'zone') rec[f] = v.slice(0, 100);
             else rec[f] = v.slice(0, 500);
           }
           const extra = {};
@@ -371,6 +372,21 @@ export default async function adminRoutes(app) {
         }
         result.linked = linkUnknown();
         bumpProductsVersion();
+        if (col.zone !== -1) {
+          // Zone names of the file that match no zone of the app: those products won't show on the zone map.
+          const known = new Set();
+          for (const a of db.prepare('SELECT name, code FROM areas').all()) {
+            known.add(zoneKey(a.name));
+            if (a.code) known.add(zoneKey(a.code));
+          }
+          const names = new Map();
+          for (const r of rows) {
+            const z = (r[col.zone] || '').trim();
+            if (z && (r[col.code] || '').trim()) names.set(zoneKey(z), z);
+          }
+          const unknown = [...names].filter(([k]) => !known.has(k)).map(([, z]) => z);
+          result.zones = { total: names.size, unknown: unknown.length, sample: unknown.slice(0, 5) };
+        }
       })();
       return result;
     });
@@ -381,8 +397,8 @@ export default async function adminRoutes(app) {
       if (!code) return reply.code(400).send({ error: 'Code obligatoire' });
       if (q.productByCode.get(code)) return reply.code(409).send({ error: 'Ce code existe déjà' });
       const info = db
-        .prepare('INSERT INTO products (code, designation, barcode, price, unit, stock) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(code, str(b.designation, 500), cleanBarcodes(b.barcode), parseNumber(b.price), str(b.unit, 50), parseNumber(b.stock));
+        .prepare('INSERT INTO products (code, designation, barcode, price, unit, stock, zone) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(code, str(b.designation, 500), cleanBarcodes(b.barcode), parseNumber(b.price), str(b.unit, 50), parseNumber(b.stock), str(b.zone, 100));
       const linked = linkUnknown();
       bumpProductsVersion();
       return { ...q.productById.get(info.lastInsertRowid), linked };
@@ -427,6 +443,7 @@ export default async function adminRoutes(app) {
       if ('unit' in b) set.unit = str(b.unit, 50);
       if ('price' in b) set.price = parseNumber(b.price);
       if ('stock' in b) set.stock = parseNumber(b.stock);
+      if ('zone' in b) set.zone = str(b.zone, 100);
       if ('active' in b) set.active = b.active ? 1 : 0;
       const keys = Object.keys(set);
       if (keys.length) {

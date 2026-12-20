@@ -124,6 +124,11 @@ const migrations = [
   CREATE INDEX idx_map_zones_area  ON map_zones(area_id);
   CREATE INDEX idx_map_zones_floor ON map_zones(floor_id);
   `,
+  // Where a product is expected: the zone name (or zone code) given by the product import.
+  `
+  ALTER TABLE products ADD COLUMN zone TEXT NOT NULL DEFAULT '';
+  CREATE INDEX idx_products_zone ON products(zone);
+  `,
 ];
 
 function migrate() {

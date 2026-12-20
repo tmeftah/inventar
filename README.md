@@ -85,10 +85,11 @@ All data is in `./data` (`inventar.db` plus `backups/`). The app also writes an 
 
 ## Workflow
 
-1. **Admin → Products → Import CSV.** Columns are detected automatically (code, designation, barcode, price, unit, expected stock) and can be re-mapped before importing. The file may use `;`, `,` or tab as separator, in UTF-8 or Windows-1252 (Excel default).
+1. **Admin → Products → Import CSV.** Columns are detected automatically (code, designation, barcode, price, unit, expected stock, zone) and can be re-mapped before importing. The file may use `;`, `,` or tab as separator, in UTF-8 or Windows-1252 (Excel default).
    - Products are matched by **code**: re-importing updates existing products and adds new ones. A column mapped to “—” keeps its current values.
    - Several barcodes per product: separate them with `|`.
    - Other columns are kept as extra info.
+   - **Zone** (*Zone*, *Emplacement*, *Localisation*, *Rayon*, *Lagerort*…): where the product is kept, as the zone's name or code in Zones. Case, accents and punctuation don't matter (`outillage a main` = `Outillage à main`). The product then appears in that zone on the Plan 3D before anyone counts it. After the import, a message lists the zone names of the file that match no zone. The zone can also be typed in the *Zone* column of Products.
    - If Excel has turned barcodes into `4.00638E+12`, the preview warns you: format the column as *Text* and export again.
 2. **Admin → Areas:** add the areas, one per line.
 3. **Admin → Settings:** set the counter access code and share the phone URL.
@@ -133,7 +134,7 @@ All data is in `./data` (`inventar.db` plus `backups/`). The app also writes an 
 
 The map places the zones on the floors of the building. It is optional: zones work as before without it, and the phone app does not use it.
 
-**Draw** (*Modifier le plan*): the map turns to a top view of one floor. Tools (left, with their key): select **V**, zone rectangle **R**, zone polygon **P**, shelving **E**, wall **M**, floor outline **C**. Corners snap to 0.5 m and to existing corners (hold Alt to place freely, Shift for straight or 45° lines). Select a shape to move it, drag a corner to reshape it, double-click an edge to add a corner, right-click a corner to remove it, Delete to remove the shape, Ctrl+Z to undo. Floors are added with **+** and named and numbered in the side panel (−1 basement, 0 ground floor, 1 first floor…). Nothing is stored until *Enregistrer le plan*.
+**Draw** (*Modifier le plan*): the map turns to a top view of one floor. Tools (left, with their key): select **V**, zone rectangle **R**, zone polygon **P**, shelving **E**, wall **M**, floor outline **C**. Corners snap to 0.5 m and to existing corners (hold Alt to place freely, Shift for straight or 45° lines). Select a shape to move it, drag a corner to reshape it, double-click an edge to add a corner, right-click a corner to remove it, Delete to remove the shape, Ctrl+Z to undo. **Several shapes:** Shift+click adds a shape to the selection (or takes it out), Shift+drag selects every shape lying entirely inside the box, Ctrl+A selects the whole floor (zones, shelving and walls, not the outline). The selection moves as one and Delete removes it all (one Ctrl+Z puts it back); the side panel can also set the type of all its zones at once. Floors are added with **+** and named and numbered in the side panel (−1 basement, 0 ground floor, 1 first floor…). Nothing is stored until *Enregistrer le plan*.
 
 **Which zone is a shape?** Every zone shape must be assigned to a zone of the list (*Gestion*). Ways to do it:
 - draw a shape: a picker opens next to it. Type to search, ↑/↓ and Enter to choose, or *Créer « … »* for a new zone (created when the map is saved). Échap leaves it for later;
@@ -142,6 +143,12 @@ The map places the zones on the floors of the building. It is optional: zones wo
 - double-click a shape, or *Changer* in the side panel, to change its zone.
 
 Shapes without a zone are amber and dashed, marked *À assigner*. The banner at the top of the side panel counts them and *Suivante* goes to the next one. The map cannot be saved while one is left. A zone may have several shapes (on one or several floors).
+
+**Products of a zone:** click a zone in the 3D view. Its panel lists its products:
+- the products counted there, with the quantity (net) and the number of entries;
+- with a *Zone* column in the product import, also the products expected there and not counted yet (*à compter*), with their expected stock. Hovering a zone shows how many products are expected in it.
+
+The filters *Comptés*, *À compter* and *Hors liste* (counted here, but the import puts the product in another zone, or none) narrow the list, and the search box finds a product by name, code or barcode. *compté dans …* marks a product expected here that was counted in another zone. Click a product for its details, or an unknown barcode for its entries.
 
 **Clear or delete:** *Vider* (floor card) removes the zones, walls and shelving of the floor shown (Ctrl+Z puts them back). *Supprimer tout le plan* deletes every floor at once, after a confirmation. Zones and their counts are never deleted by the map.
 

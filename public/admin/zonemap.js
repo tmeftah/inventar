@@ -18,7 +18,9 @@ const ZM = {
   goal: null, // camera being animated towards
   fx: new Map(), // floor key → { lift, alpha }, animated
   hover: null,
-  sel: null, // view: a zone; edit: { type: 'zone' | 'fixture' | 'wall' | 'outline', ref }
+  sel: null, // view: a zone; edit: { type: 'zone' | 'fixture' | 'wall' | 'outline', ref } or { type: 'multi', items: [those] }
+  planned: new Map(), // area_id → number of products the import puts in that zone
+  prod: { area: null, data: null, q: '', filter: 'all', err: '' }, // product list of the selected zone (view)
   tool: 'select',
   draft: null, // shape being drawn
   drag: null,
@@ -38,7 +40,7 @@ const KIND_LABEL = { vente: 'Vente', reserve: 'Réserve', autre: 'Autre' };
 const STATE_LABEL = { none: 'Non commencée', idle: 'Commencée', live: 'En cours' };
 const FONT = '"Atkinson Hyperlegible Next", system-ui, sans-serif';
 const TOOLS = [
-  ['select', 'V', 'Sélection', 'Cliquer pour choisir · glisser pour déplacer · double-clic sur un bord pour ajouter un point · clic droit sur un point pour le retirer'],
+  ['select', 'V', 'Sélection', 'Clic : choisir · Maj + clic ou Maj + glisser : plusieurs · Ctrl+A : tout · Suppr : supprimer'],
   ['rect', 'R', 'Zone rectangle', 'Glisser pour dessiner une zone'],
   ['poly', 'P', 'Zone polygone', 'Cliquer chaque angle · Entrée ou clic sur le premier point pour fermer · Retour arrière annule le dernier point'],
   ['fixture', 'E', 'Rayonnage', 'Glisser pour dessiner une étagère, une gondole ou un rack'],
@@ -150,6 +152,8 @@ async function zmLoad() {
     const [m] = await Promise.all([api('/api/admin/map'), zmLoadStats(), S.areas.length ? null : loadAreas()]);
     if (ZM.editing && ZM.dirty) return;
     ZM.map = fromServer(m);
+    ZM.planned = new Map(Object.entries(m.planned || {}).map(([k, v]) => [Number(k), v]));
+    ZM.prod.data = null; // product list fetched again for the selected zone
     zmCache = new WeakMap();
     ZM.loaded = true;
     ZM.dirty = false;
@@ -168,9 +172,95 @@ async function zmLoadStats() {
 async function zmRefresh() {
   try {
     await zmLoadStats();
+    if (!ZM.editing && ZM.prod.area && ZM.prod.data) await zmLoadProducts(ZM.prod.area, true);
     zmDraw();
     if (!ZM.editing) zmSide();
   } catch { /* next time */ }
+}
+
+// ---------------------------------------------------------------- products of the selected zone (view)
+/** Fetch the products of a zone: planned there by the import, counted there, or both. */
+async function zmLoadProducts(areaId, quiet = false) {
+  try {
+    const data = await api(`/api/admin/map/areas/${areaId}/products`);
+    if (ZM.prod.area !== areaId) return;
+    ZM.prod.data = data;
+    ZM.prod.err = '';
+  } catch (e) {
+    if (ZM.prod.area !== areaId) return;
+    if (!quiet) ZM.prod.err = e.message || 'Erreur';
+  }
+}
+function zmWantProducts(z) {
+  if (!z || !z.area_id) return;
+  if (ZM.prod.area === z.area_id && (ZM.prod.data || ZM.prod.loading)) return;
+  Object.assign(ZM.prod, { area: z.area_id, data: null, q: '', filter: 'all', err: '', loading: true });
+  zmLoadProducts(z.area_id).finally(() => {
+    if (ZM.prod.area !== z.area_id) return;
+    ZM.prod.loading = false;
+    if (!ZM.editing && ZM.sel === z) zmRenderProducts();
+  });
+}
+const PROD_FILTERS = [
+  ['all', 'Tous', () => true],
+  ['counted', 'Comptés', (r) => r.entries > 0],
+  ['todo', 'À compter', (r) => r.planned && !r.entries],
+  ['extra', 'Hors liste', (r) => r.entries > 0 && !r.planned],
+];
+function zmProductsCard() {
+  return `<section class="zm-card zm-prods" id="zm-prods">${zmProductsInner()}</section>`;
+}
+function zmProductsInner() {
+  const P = ZM.prod;
+  const head = (n) => `<h4>Articles${n !== undefined ? ` <span class="muted">${num(n)}</span>` : ''}</h4>`;
+  if (P.err) return head() + `<p class="muted small">${esc(P.err)}</p>`;
+  if (!P.data) return head() + `<p class="muted small">Chargement…</p>`;
+  const rows = P.data.rows;
+  if (!rows.length) {
+    return head(0) + `<p class="muted small">Aucun article compté dans cette zone pour l'instant.</p>` +
+      `<p class="muted small">Pour voir ici les articles rangés dans cette zone avant le comptage, importez le fichier d'articles avec une colonne « Zone » (ou « Emplacement ») qui contient le nom de la zone : <b>${esc(P.data.area.name)}</b>${P.data.area.code ? ` ou son code <b>${esc(P.data.area.code)}</b>` : ''}.</p>`;
+  }
+  const hasPlan = P.data.planned > 0;
+  const filters = PROD_FILTERS.filter(([k]) => hasPlan || k === 'all' || k === 'counted').map(([k, label, fn]) => [k, label, rows.filter(fn).length]);
+  if (!filters.some(([k]) => k === P.filter)) P.filter = 'all';
+  return head(rows.length) +
+    (hasPlan ? '' : `<p class="muted small">Articles comptés ici. Avec une colonne « Zone » dans le fichier d'articles, ceux qui restent à compter apparaissent aussi.</p>`) +
+    `<div class="zm-pseg">${filters.map(([k, label, n]) => `<button data-pf="${k}" class="${P.filter === k ? 'active' : ''}${k === 'extra' && n ? ' warn' : ''}"${!n && k !== 'all' ? ' disabled' : ''}>${label} <b>${num(n)}</b></button>`).join('')}</div>` +
+    `<div class="zm-zsearch">${icon('search')}<input id="zm-pq" placeholder="Rechercher un article" value="${esc(P.q)}" autocomplete="off"></div>` +
+    `<div class="zm-plist" id="zm-plist">${zmProductRows()}</div>`;
+}
+function zmProductRows() {
+  const P = ZM.prod;
+  const fn = (PROD_FILTERS.find(([k]) => k === P.filter) || PROD_FILTERS[0])[2];
+  const ok = matches(P.q);
+  const hasPlan = P.data.planned > 0;
+  const list = P.data.rows.filter((r) => fn(r) && ok(`${r.designation || ''} ${r.code || ''} ${r.barcode || ''}`));
+  if (!list.length) return `<p class="muted small">Aucun article ne correspond.</p>`;
+  const MAX = 200;
+  return list.slice(0, MAX).map((r) => {
+    const known = r.id !== null && r.id !== undefined;
+    const unit = r.unit ? ` ${esc(r.unit)}` : '';
+    const notes = [];
+    if (!known) notes.push('<span class="warn-t">code-barres inconnu</span>');
+    if (known && hasPlan && r.entries && !r.planned) notes.push('<span class="warn-t" title="Compté ici, mais le fichier d\'articles le range dans une autre zone (ou nulle part)">hors liste</span>');
+    if (r.elsewhere) notes.push(`<span class="warn-t" title="Pas encore compté ici, mais compté dans une autre zone">compté dans ${esc(r.elsewhere.split(',').join(', '))}</span>`);
+    return `<button class="zm-prow${r.entries ? '' : ' todo'}" ${known ? `data-pid="${r.id}"` : `data-bc="${esc(r.barcode || '')}"`} title="${known ? 'Détail de l\'article' : 'Voir les saisies de ce code-barres'}">` +
+      `<span class="grow"><b>${esc(known ? r.designation || r.code : r.barcode)}</b>` +
+      `<small>${[known ? `<span class="code">${esc(r.code)}</span>` : '', ...notes].filter(Boolean).join(' · ')}</small></span>` +
+      `<span class="zm-pnum">${r.entries ? `<b>${num(r.qty)}${unit}</b>` : '<em>à compter</em>'}` +
+      `${r.planned && r.stock !== null && r.stock !== undefined ? `<small>attendu ${num(r.stock)}</small>` : r.entries ? `<small>${num(r.entries)} ${pl(r.entries, 'saisie', 'saisies')}</small>` : ''}</span></button>`;
+  }).join('') + (list.length > MAX ? `<p class="muted small">+ ${num(list.length - MAX)} autres · affinez la recherche</p>` : '');
+}
+/** Redraw only the product card (keeps the search box focused). */
+function zmRenderProducts() {
+  const el = $('zm-prods');
+  if (!el) return;
+  const focused = document.activeElement && document.activeElement.id === 'zm-pq';
+  const caret = focused ? document.activeElement.selectionStart : 0;
+  const top = $('zm-plist') ? $('zm-plist').scrollTop : 0;
+  el.innerHTML = zmProductsInner();
+  if ($('zm-plist')) $('zm-plist').scrollTop = top;
+  if (focused && $('zm-pq')) { $('zm-pq').focus(); $('zm-pq').setSelectionRange(caret, caret); }
 }
 function zmAutoGap() {
   const b = mapBox(ZM.map.floors);
@@ -415,7 +505,7 @@ function drawFloor(ctx, P, C, f, z0, a) {
     if (!sp) continue;
     const st = assigned(z) ? stateOf(z) : 'todo';
     const off = ZM.filter !== 'all' && z.kind !== ZM.filter;
-    const selected = ZM.editing ? ZM.sel && ZM.sel.ref === z : ZM.sel === z;
+    const selected = ZM.editing ? isSel(z) : ZM.sel === z;
     const hovered = ZM.hover === z;
     ctx.globalAlpha = a * (off ? 0.25 : 1);
     poly2(ctx, sp);
@@ -553,10 +643,55 @@ function drawGrid(ctx, P, C, slab, z0) {
   }
 }
 
+/** Points of the single selected shape (its corners get handles), null when none or several are selected. */
 function selPoints() {
   const s = ZM.sel;
-  if (!s) return null;
+  if (!s || s.type === 'multi') return null;
   return s.type === 'zone' ? s.ref.points : s.ref;
+}
+// Several shapes can be selected in the editor: ZM.sel = { type: 'multi', items }.
+const selList = () => (!ZM.sel ? [] : ZM.sel.type === 'multi' ? ZM.sel.items : [ZM.sel]);
+const ptsOf = (it) => (it.type === 'zone' ? it.ref.points : it.ref);
+const isSel = (ref) => selList().some((it) => it.ref === ref);
+function setSelection(items) {
+  const seen = new Set();
+  items = items.filter((it) => it && !seen.has(it.ref) && seen.add(it.ref));
+  ZM.sel = !items.length ? null : items.length === 1 ? items[0] : { type: 'multi', items };
+}
+/** Shift + click: add the shape to the selection, or take it out. The floor outline never joins a group. */
+function toggleSel(hit) {
+  if (!hit) return;
+  const list = selList().filter((it) => it.type !== 'outline');
+  const i = list.findIndex((it) => it.ref === hit.ref);
+  if (i >= 0) list.splice(i, 1);
+  else if (hit.type !== 'outline') list.push(hit);
+  else return;
+  setSelection(list);
+}
+/** Every zone, shelf and wall of the floor being edited (not its outline). */
+function floorItems(f) {
+  return [
+    ...zonesOf(f).map((z) => ({ type: 'zone', ref: z })),
+    ...f.fixtures.map((x) => ({ type: 'fixture', ref: x })),
+    ...f.walls.map((x) => ({ type: 'wall', ref: x })),
+  ];
+}
+/** Shapes lying entirely inside a rectangle of the screen. */
+function itemsInBox(x0, y0, x1, y1) {
+  const f = floorByKey(ZM.editFloor);
+  if (!f || !ZM.frame) return [];
+  const P = ZM.frame.P;
+  const [ax, bx] = [Math.min(x0, x1), Math.max(x0, x1)], [ay, by] = [Math.min(y0, y1), Math.max(y0, y1)];
+  return floorItems(f).filter((it) => ptsOf(it).every(([x, y]) => { const s = P(x, y, 0); return s[0] >= ax && s[0] <= bx && s[1] >= ay && s[1] <= by; }));
+}
+function selectAll() {
+  const f = floorByKey(ZM.editFloor);
+  if (!f) return;
+  if (ZM.tool !== 'select') setTool('select');
+  setSelection(floorItems(f));
+  if (!ZM.sel) toast('Ce niveau est vide');
+  zmSide();
+  zmDraw();
 }
 
 function drawEditOverlay(ctx, P, C) {
@@ -573,6 +708,44 @@ function drawEditOverlay(ctx, P, C) {
       ctx.stroke();
       ctx.setLineDash([]);
     }
+  }
+  const group = ZM.sel && ZM.sel.type === 'multi' ? ZM.sel.items : null;
+  if (group) {
+    ctx.strokeStyle = C.accent;
+    ctx.fillStyle = alpha(C.accent, 0.16);
+    ctx.lineWidth = 2;
+    const all = [];
+    for (const it of group) {
+      const sp = ptsOf(it).map(([x, y]) => P(x, y, 0.05));
+      all.push(...ptsOf(it));
+      ctx.beginPath();
+      sp.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+      if (it.type !== 'wall') { ctx.closePath(); ctx.fill(); }
+      ctx.stroke();
+    }
+    // dashed frame around the group, with how many shapes it holds
+    const b = bbox(all);
+    const corners = [P(b.minX, b.minY, 0.05), P(b.maxX, b.minY, 0.05), P(b.maxX, b.maxY, 0.05), P(b.minX, b.maxY, 0.05)];
+    const sb = bbox(corners);
+    ctx.setLineDash([5, 4]);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(sb.minX - 6, sb.minY - 6, sb.maxX - sb.minX + 12, sb.maxY - sb.minY + 12);
+    ctx.setLineDash([]);
+    ctx.font = `700 11px ${FONT}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = C.accent;
+    ctx.fillText(`${group.length} éléments`, sb.minX - 6, sb.minY - 10);
+  }
+  const bx = ZM.drag && ZM.drag.mode === 'box' && ZM.drag.moved ? ZM.drag : null;
+  if (bx) {
+    ctx.fillStyle = alpha(C.accent, 0.08);
+    ctx.strokeStyle = C.accent;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]);
+    ctx.fillRect(Math.min(bx.x, bx.x2), Math.min(bx.y, bx.y2), Math.abs(bx.x2 - bx.x), Math.abs(bx.y2 - bx.y));
+    ctx.strokeRect(Math.min(bx.x, bx.x2) + 0.5, Math.min(bx.y, bx.y2) + 0.5, Math.abs(bx.x2 - bx.x), Math.abs(bx.y2 - bx.y));
+    ctx.setLineDash([]);
   }
   const pts = selPoints();
   if (pts) {
@@ -775,7 +948,8 @@ function showTip(z, x, y) {
     (r && r.entries
       ? `<div class="zm-tip-nums"><span><b>${num(r.entries)}</b> ${pl(r.entries, 'saisie', 'saisies')}</span><span><b>${num(r.products)}</b> ${pl(r.products, 'article', 'articles')}</span><span><b>${money(r.value)}</b> valeur</span></div>` +
         `<div class="muted small">${esc(String(r.counters || '').split(',').join(', '))} · ${rel(r.last_at)}</div>`
-      : '');
+      : '') +
+    (ZM.planned.get(z.area_id) ? `<div class="muted small">${num(ZM.planned.get(z.area_id))} ${pl(ZM.planned.get(z.area_id), 'article prévu', 'articles prévus')} dans cette zone</div>` : '');
   tip.hidden = false;
   const st2 = $('zm-stage');
   const tw = tip.offsetWidth, th = tip.offsetHeight;
@@ -835,12 +1009,14 @@ function editDown(e, x, y) {
   if (!w) return;
   const t = ZM.tool;
   if (t === 'select') {
+    // Shift: click adds or removes a shape, drag selects the shapes inside a box
+    if (e.shiftKey) { ZM.drag = { mode: 'box', x, y, x2: x, y2: y, w, moved: false }; return; }
     const hi = handleAt(x, y);
     if (hi >= 0) { ZM.drag = { mode: 'vertex', i: hi, pushed: false }; return; }
-    const pts = selPoints();
-    const inSel = pts && (ZM.sel.type === 'wall' ? editPick(x, y, w)?.ref === pts : inPoly(w, pts));
+    const hit = editPick(x, y, w);
+    const inSel = selList().some((it) => (it.type === 'wall' ? hit?.ref === it.ref : inPoly(w, ptsOf(it))));
     if (!inSel) {
-      ZM.sel = editPick(x, y, w);
+      setSelection([hit]);
       zmSide();
       zmDraw();
     }
@@ -871,7 +1047,13 @@ function editMove(e, x, y) {
   ZM.snapPt = t === 'select' && !(d && d.mode === 'vertex') ? null : snapAt(x, y, e, prev);
   if (d && d.mode === 'draft' && ZM.draft) ZM.draft.b = ZM.snapPt;
   else if (ZM.draft && ZM.draft.kind === 'path') ZM.draft.cursor = ZM.snapPt;
-  else if (d && d.mode === 'vertex' && ZM.snapPt) {
+  else if (d && d.mode === 'box') {
+    d.x2 = x;
+    d.y2 = y;
+    if (Math.hypot(x - d.x, y - d.y) > 4) d.moved = true;
+    zmDraw();
+    return;
+  } else if (d && d.mode === 'vertex' && ZM.snapPt) {
     if (!d.pushed) { ZM.undo.push(JSON.stringify(ZM.map)); d.pushed = true; }
     selPoints()[d.i] = ZM.snapPt;
     changed();
@@ -884,8 +1066,7 @@ function editMove(e, x, y) {
     const dx = Math.round((w[0] - d.start[0]) / step) * step, dy = Math.round((w[1] - d.start[1]) / step) * step;
     if (dx !== d.last[0] || dy !== d.last[1]) {
       if (!d.pushed) { ZM.undo.push(JSON.stringify(ZM.map)); d.pushed = true; }
-      const pts = selPoints();
-      for (const p of pts) { p[0] = r2(p[0] + dx - d.last[0]); p[1] = r2(p[1] + dy - d.last[1]); }
+      for (const it of selList()) for (const p of ptsOf(it)) { p[0] = r2(p[0] + dx - d.last[0]); p[1] = r2(p[1] + dy - d.last[1]); }
       d.last = [dx, dy];
       changed();
     }
@@ -899,6 +1080,13 @@ function editMove(e, x, y) {
   zmDraw();
 }
 function editUp(e, d) {
+  if (d && d.mode === 'box') {
+    if (d.moved) setSelection([...selList().filter((it) => it.type !== 'outline'), ...itemsInBox(d.x, d.y, d.x2, d.y2)]);
+    else toggleSel(editPick(d.x, d.y, d.w));
+    zmSide();
+    zmDraw();
+    return;
+  }
   if (d && d.mode === 'draft' && ZM.draft && ZM.draft.b) {
     const { a, b, tool } = ZM.draft;
     ZM.draft = null;
@@ -939,16 +1127,18 @@ function addShape(tool, pts) {
   if (z && !assigned(z)) openAssign(z);
 }
 function deleteSel() {
-  const s = ZM.sel;
-  if (!s) return;
+  const items = selList();
+  if (!items.length) return;
   const f = floorByKey(ZM.editFloor);
+  const gone = new Set(items.map((it) => it.ref));
   mutate(() => {
-    if (s.type === 'zone') ZM.map.zones = ZM.map.zones.filter((z) => z !== s.ref);
-    if (s.type === 'fixture') f.fixtures = f.fixtures.filter((x) => x !== s.ref);
-    if (s.type === 'wall') f.walls = f.walls.filter((x) => x !== s.ref);
-    if (s.type === 'outline') f.outline = null;
+    ZM.map.zones = ZM.map.zones.filter((z) => !gone.has(z));
+    f.fixtures = f.fixtures.filter((x) => !gone.has(x));
+    f.walls = f.walls.filter((x) => !gone.has(x));
+    if (gone.has(f.outline)) f.outline = null;
     ZM.sel = null;
   });
+  if (items.length > 1) toast(`${items.length} éléments supprimés · Ctrl+Z pour annuler`, 'good');
   zmSide();
 }
 function onDblClick(e) {
@@ -1003,6 +1193,7 @@ function onKey(e) {
     return;
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); return undo(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); return selectAll(); }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === 'Escape') { if (ZM.draft) ZM.draft = null; else if (ZM.armed) disarm(); else { ZM.sel = null; zmSide(); } zmDraw(); return; }
   if (e.key === 'Enter' && ZM.draft) { e.preventDefault(); return finishPath(); }
@@ -1143,6 +1334,15 @@ function zmSide() {
   if (!side) return;
   if (ZM.editing) return editSide(side);
   if (!ZM.map.floors.length) { side.innerHTML = ''; return; }
+  const focused = document.activeElement && document.activeElement.id === 'zm-pq';
+  const caret = focused ? document.activeElement.selectionStart : 0;
+  const scroll = [side.scrollTop, $('zm-plist') ? $('zm-plist').scrollTop : 0];
+  zmSideView(side);
+  side.scrollTop = scroll[0];
+  if ($('zm-plist')) $('zm-plist').scrollTop = scroll[1];
+  if (focused && $('zm-pq')) { $('zm-pq').focus(); $('zm-pq').setSelectionRange(caret, caret); }
+}
+function zmSideView(side) {
   const placed = new Set(ZM.map.zones.map((z) => z.area_id));
   const unplaced = S.areas.filter((a) => a.active && !placed.has(a.id));
   const z = ZM.sel;
@@ -1162,6 +1362,8 @@ function zmSide() {
           `<button class="btn primary block" data-act="counts">${icon('counts')}Voir les saisies</button>`
         : '<p class="muted small">Aucune saisie dans cette zone pour l\'instant.</p>') +
       `</section>`;
+    zmWantProducts(z);
+    html += zmProductsCard();
   }
   html +=
     `<section class="zm-card"><h4>Niveaux</h4>` +
@@ -1201,6 +1403,16 @@ function editSide(side) {
       `<div class="seg zm-kind">${Object.entries(KIND_LABEL).map(([k, v]) => `<button data-kind="${k}" class="${z.kind === k ? 'active' : ''}">${v}</button>`).join('')}</div>` +
       `<p class="muted small">${num(r2(Math.abs(area2(z.points))))} m² · ${z.points.length} points · double-clic sur un bord : ajouter un point</p>` +
       `<button class="btn block danger-btn" data-act="del">${icon('trash')}Retirer du plan</button></section>`;
+  } else if (s && s.type === 'multi') {
+    const by = (t) => s.items.filter((it) => it.type === t).length;
+    const nz = by('zone'), nf = by('fixture'), nw = by('wall');
+    const kinds = new Set(s.items.filter((it) => it.type === 'zone').map((it) => it.ref.kind));
+    sel =
+      `<section class="zm-card zm-selcard"><div class="zm-selhead"><b>${s.items.length} éléments sélectionnés</b><button class="icon-btn" data-act="unsel" title="Tout désélectionner (Échap)">${icon('x')}</button></div>` +
+      `<p class="muted small">${[nz && `${nz} ${pl(nz, 'zone', 'zones')}`, nf && `${nf} ${pl(nf, 'rayonnage', 'rayonnages')}`, nw && `${nw} ${pl(nw, 'mur', 'murs')}`].filter(Boolean).join(' · ')}</p>` +
+      (nz ? `<div class="seg zm-kind" title="Type des ${nz} zones">${Object.entries(KIND_LABEL).map(([k, v]) => `<button data-kind="${k}" class="${kinds.size === 1 && kinds.has(k) ? 'active' : ''}">${v}</button>`).join('')}</div>` : '') +
+      `<button class="btn block danger-btn" data-act="del">${icon('trash')}Supprimer les ${s.items.length} éléments</button>` +
+      `<p class="muted small">Glisser : déplacer ensemble · Maj + clic : ajouter ou retirer · Suppr : supprimer · Ctrl+Z : annuler</p></section>`;
   } else if (s) {
     const label = { fixture: 'Rayonnage', wall: 'Mur', outline: 'Contour du niveau' }[s.type];
     const b = bbox(s.ref);
@@ -1270,12 +1482,15 @@ function zoneRows(selZone) {
 }
 
 function onSideClick(e) {
-  const b = e.target.closest('[data-act],[data-floor],[data-area],[data-kind]');
+  const b = e.target.closest('[data-act],[data-floor],[data-area],[data-kind],[data-pf],[data-pid],[data-bc]');
   if (!b) return;
+  if (b.dataset.pf !== undefined) { ZM.prod.filter = b.dataset.pf; return zmRenderProducts(); }
+  if (b.dataset.pid !== undefined) return openInspector(Number(b.dataset.pid));
+  if (b.dataset.bc !== undefined) return showCountsFor({ area: ZM.prod.area, text: b.dataset.bc });
   if (b.dataset.area !== undefined) return pickFromList(Number(b.dataset.area));
   if (b.dataset.kind !== undefined) {
-    const z = ZM.sel && ZM.sel.type === 'zone' ? ZM.sel.ref : null;
-    if (z) { mutate(() => (z.kind = b.dataset.kind)); zmSide(); }
+    const zs = ZM.editing ? selList().filter((it) => it.type === 'zone').map((it) => it.ref) : [];
+    if (zs.length) { mutate(() => zs.forEach((z) => (z.kind = b.dataset.kind))); zmSide(); }
     return;
   }
   if (b.dataset.floor !== undefined) return focusFloor(b.dataset.floor);
@@ -1666,6 +1881,11 @@ function zmBind() {
 
   $('zm-floors').addEventListener('click', (e) => { const b = e.target.closest('[data-floor]'); if (b) focusFloor(b.dataset.floor); });
   $('zm-side').addEventListener('click', onSideClick);
+  $('zm-side').addEventListener('input', (e) => {
+    if (e.target.id !== 'zm-pq') return;
+    ZM.prod.q = e.target.value;
+    $('zm-plist').innerHTML = zmProductRows();
+  });
   $('zm-gap').addEventListener('input', (e) => { ZM.gap = Number(e.target.value); zmDraw(); });
   $('zm-filter').addEventListener('click', (e) => {
     const b = e.target.closest('[data-kind]');

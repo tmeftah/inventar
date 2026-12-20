@@ -1,4 +1,5 @@
 import { db } from '../db.js';
+import { zoneKey } from '../csv.js';
 
 // Zone map: the floors of the building and where each zone lies on them (metres).
 // The admin edits the whole map in the browser (drawing or DXF import) and saves it in one go:
@@ -6,6 +7,9 @@ import { db } from '../db.js';
 
 const LIMITS = { floors: 50, zones: 5000, points: 4000, lines: 50000, nameLen: 100 };
 const KINDS = new Set(['vente', 'reserve', 'autre']);
+
+// Counts of the inventory in progress (same rule as reports.js).
+const LIVE = 'c.deleted_at IS NULL AND c.inventory_id IS NULL';
 
 const q = {
   floors: db.prepare('SELECT id, name, level, geometry FROM floors ORDER BY level, id'),
@@ -23,6 +27,26 @@ const q = {
   areaByName: db.prepare('SELECT id FROM areas WHERE name = ? COLLATE NOCASE'),
   insertArea: db.prepare('INSERT INTO areas (name, sort) VALUES (?, ?)'),
   maxAreaSort: db.prepare('SELECT COALESCE(MAX(sort), 0) AS m FROM areas'),
+
+  // Products and zones: where a product is expected (products.zone, from the import) and where it was counted.
+  area: db.prepare('SELECT id, name, code FROM areas WHERE id = ?'),
+  areaKeys: db.prepare('SELECT id, name, code FROM areas'),
+  productZones: db.prepare(`SELECT zone, COUNT(*) AS n FROM products WHERE active = 1 AND zone <> '' GROUP BY zone`),
+  planned: db.prepare(`
+    SELECT id, code, designation, unit, price, stock FROM products
+    WHERE active = 1 AND zone IN (SELECT value FROM json_each(?))`),
+  countedHere: db.prepare(`
+    SELECT c.product_id AS id, p.code, p.designation, p.unit, p.price, p.stock,
+           CASE WHEN c.product_id IS NULL THEN c.barcode END AS barcode,
+           SUM(c.qty) AS qty, COUNT(*) AS entries, GROUP_CONCAT(DISTINCT c.counter) AS counters, MAX(c.counted_at) AS last_at
+    FROM counts c LEFT JOIN products p ON p.id = c.product_id
+    WHERE c.area_id = ? AND ${LIVE}
+    GROUP BY COALESCE(c.product_id, 'b:' || c.barcode)`),
+  countedElsewhere: db.prepare(`
+    SELECT c.product_id AS id, GROUP_CONCAT(DISTINCT a.name) AS areas
+    FROM counts c JOIN areas a ON a.id = c.area_id
+    WHERE c.area_id <> ? AND ${LIVE} AND c.product_id IN (SELECT value FROM json_each(?))
+    GROUP BY c.product_id`),
 };
 
 const bad = (msg) => Object.assign(new Error(msg), { statusCode: 400 });
@@ -53,15 +77,57 @@ function cleanGeometry(g, name) {
   };
 }
 
+/** Zone (area) id for each zone key: its name, and its code when it has one. */
+function areaKeyMap() {
+  const m = new Map();
+  const areas = q.areaKeys.all();
+  for (const a of areas) if (a.code && zoneKey(a.code)) m.set(zoneKey(a.code), a.id);
+  for (const a of areas) m.set(zoneKey(a.name), a.id); // a name wins over a code
+  return m;
+}
+
+/** Number of active products expected in each zone (area id → n), from the zone column of the import. */
+function plannedCounts() {
+  const keys = areaKeyMap();
+  const out = {};
+  for (const r of q.productZones.all()) {
+    const id = keys.get(zoneKey(r.zone));
+    if (id) out[id] = (out[id] || 0) + r.n;
+  }
+  return out;
+}
+
 function readMap() {
   return {
     floors: q.floors.all().map((f) => ({ id: f.id, name: f.name, level: f.level, ...JSON.parse(f.geometry || '{}') })),
     zones: q.zones.all().map((z) => ({ ...z, points: JSON.parse(z.points), active: !!z.active })),
+    planned: plannedCounts(),
   };
 }
 
 export default function mapRoutes(adm) {
   adm.get('/api/admin/map', async () => readMap());
+
+  // Products of one zone: those the import puts there (planned) and those counted there, in one list.
+  adm.get('/api/admin/map/areas/:id/products', async (req, reply) => {
+    const area = q.area.get(Number(req.params.id));
+    if (!area) return reply.code(404).send({ error: 'Zone introuvable' });
+    const keys = areaKeyMap();
+    const zones = q.productZones.all().map((r) => r.zone).filter((z) => keys.get(zoneKey(z)) === area.id);
+    const rows = new Map();
+    for (const p of q.planned.all(JSON.stringify(zones))) rows.set(p.id, { ...p, planned: true, qty: null, entries: 0 });
+    for (const c of q.countedHere.all(area.id)) {
+      const k = c.id ?? 'b:' + c.barcode;
+      rows.set(k, { ...(rows.get(k) || { planned: false }), ...c, qty: Math.round(c.qty * 10000) / 10000 });
+    }
+    const missing = [...rows.values()].filter((r) => r.planned && !r.entries).map((r) => r.id);
+    if (missing.length) {
+      for (const e of q.countedElsewhere.all(area.id, JSON.stringify(missing))) rows.get(e.id).elsewhere = e.areas;
+    }
+    const list = [...rows.values()].sort((a, b) =>
+      String(a.designation || a.code || a.barcode || '').localeCompare(String(b.designation || b.code || b.barcode || ''), 'fr'));
+    return { area, planned: list.filter((r) => r.planned).length, rows: list };
+  });
 
   // Delete the whole map: floors and zone polygons. The zones (areas) and their counts stay.
   adm.delete('/api/admin/map', async () => {

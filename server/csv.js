@@ -98,7 +98,19 @@ export const FIELDS = {
   price: ['price', 'prix', 'preis', 'unitprice', 'prixunitaire', 'pu', 'vk', 'vkpreis', 'ek', 'ekpreis', 'cost', 'cout', 'prixachat', 'prixvente', 'einzelpreis'],
   unit: ['unit', 'unite', 'einheit', 'uom', 'me', 'mengeneinheit'],
   stock: ['stock', 'qty', 'quantity', 'quantite', 'menge', 'bestand', 'expected', 'expectedqty', 'theoretical', 'theorique', 'stocktheorique', 'sollbestand', 'onhand'],
+  // Zone where the product is kept: matched with the zone names (or zone codes) of Zones.
+  zone: ['zone', 'zones', 'emplacement', 'localisation', 'location', 'lieu', 'lieustockage', 'rayon', 'secteur', 'allee', 'aisle', 'area', 'bin', 'casier', 'lagerort', 'lagerplatz', 'standort', 'regal'],
 };
+
+/** Key used to match a product's zone with a zone of the app: no case, accents or punctuation differences. */
+export function zoneKey(s) {
+  return String(s ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
 
 export function normaliseHeader(h) {
   return String(h)
