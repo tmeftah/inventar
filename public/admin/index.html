@@ -477,8 +477,7 @@
         <label>Prix <input id="n-price" inputmode="decimal" placeholder="0,000"></label>
         <label>Stock <input id="n-stock" inputmode="decimal"></label>
       </div>
-      <label>Zone <input id="n-zone" list="n-zones" placeholder="nom de la zone · plusieurs : Rayon 1|Réserve" autocomplete="off"></label>
-      <datalist id="n-zones"></datalist>
+      <div class="fld"><label for="n-zone-q">Zone</label><div class="combo field" id="n-zone-box"><input id="n-zone-q" class="combo-q" placeholder="Rechercher une zone…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="n-zone-list" aria-autocomplete="list"><button type="button" class="combo-x" title="Aucune zone" hidden><svg><use href="#i-x"/></svg></button><svg class="combo-chev"><use href="#i-chev"/></svg><input type="hidden" id="n-zone"><div class="combo-list" id="n-zone-list" role="listbox" hidden></div></div></div>
       <p class="error" id="n-err"></p>
       <div class="row">
         <button class="btn primary" value="ok">Ajouter</button>

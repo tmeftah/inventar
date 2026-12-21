@@ -621,9 +621,10 @@ async function buildCountsTable() {
 /**
  * Create a product for a count entry (row) or for the add dialog (row = null).
  * code: what the admin typed; empty when started from the « Créer » button of an unknown barcode.
+ * zone: zone name to prefill; by default the zone where the entry was scanned.
  * Resolves with the new product, or null.
  */
-async function createProductFor(row, code) {
+async function createProductFor(row, code, zone = row?.area || '') {
   if (code && !(await ask(`Aucun article n'a le code ou le code-barres « ${code} ».`, 'Créer l\'article', 'Créer cet article ?', { danger: false }))) return null;
   const scanned = row && !row.product_id ? row.scanned : '';
   // A typed value that looks like an EAN/UPC with nothing scanned is most likely the barcode.
@@ -631,6 +632,7 @@ async function createProductFor(row, code) {
   const p = await openProductDialog({
     code,
     barcode,
+    zone,
     hint: scanned ? `Toutes les saisies du code-barres ${scanned} seront reliées à cet article.` : '',
   });
   if (!p) return null;
@@ -854,6 +856,7 @@ function bindCombos() {
   CF = new Combo($('c-counter-box'), { mark: true, what: ['compteur', 'compteurs'], onPick: () => { $('c-counter-q').blur(); applyCountsFilter(); } });
   S.addArea = new Combo($('e-area-box'), { onPick: () => $('e-qty').focus() });
   S.mergeArea = new Combo($('m-area-box'), { onPick: () => $('m-qty').focus() });
+  S.productZone = new Combo($('n-zone-box'));
 }
 
 function countsFiltered() {
@@ -1026,7 +1029,7 @@ async function openAdd(code = '') {
     } catch (e) {
       if (!e.data?.unknownProduct || !json.product) return fail(e);
       // Unknown code: create the product, then record the entry against it.
-      const p = await createProductFor(null, json.product);
+      const p = await createProductFor(null, json.product, S.areas.find((a) => a.id === json.area_id)?.name);
       if (!p) return;
       json.product = p.code;
       try { await add(); } catch (err) { fail(err); }
@@ -1739,7 +1742,10 @@ function openProductDialog(pre = {}) {
     $('n-barcode').value = pre.barcode || '';
     $('n-hint').textContent = pre.hint || '';
     $('n-hint').hidden = !pre.hint;
-    $('n-zones').innerHTML = S.areas.filter((a) => a.active).map((a) => `<option value="${esc(a.name)}">`).join('');
+    // Products keep their zone by name. An inactive zone is offered only when it is the one prefilled.
+    const pz = S.areas.find((a) => a.name === pre.zone);
+    S.productZone.setItems(zoneItems(new Set(pz ? [pz.id] : [])).map((it) => ({ ...it, v: it.name })));
+    S.productZone.set(pz ? pz.name : '');
     let created = null;
     $('f-product').onsubmit = async (e) => {
       if (e.submitter?.value !== 'ok') return;
