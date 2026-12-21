@@ -147,9 +147,13 @@
               <option value="product_area">Article › Zone</option>
             </select>
           </label>
-          <label class="select" title="Filtrer par zone"><svg><use href="#i-areas"/></svg>
-            <select id="c-area"><option value="">Toutes les zones</option></select>
-          </label>
+          <div class="combo" id="c-area-box" title="Filtrer par zone (une zone comprend ses sous-zones)">
+            <svg><use href="#i-areas"/></svg>
+            <input id="c-area-q" placeholder="Toutes les zones" autocomplete="off" spellcheck="false" role="combobox" aria-label="Filtrer par zone" aria-expanded="false" aria-controls="c-area-list" aria-autocomplete="list">
+            <button type="button" class="combo-x" id="c-area-x" title="Toutes les zones" hidden><svg><use href="#i-x"/></svg></button>
+            <input type="hidden" id="c-area">
+            <div class="combo-list" id="c-area-list" role="listbox" hidden></div>
+          </div>
           <label class="select" title="Filtrer par compteur"><svg><use href="#i-users"/></svg>
             <select id="c-counter"><option value="">Tous les compteurs</option></select>
           </label>

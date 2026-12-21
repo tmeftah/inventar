@@ -678,12 +678,130 @@ function fillCountFilters() {
     sel.innerHTML = `<option value="">${first}</option>` + items.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
     sel.value = items.some(([v]) => v === cur) ? cur : '';
   };
-  const usedAreas = new Set(S.counts.map((r) => r.area_id));
-  const areas = S.areas.filter((a) => a.active || usedAreas.has(a.id)).map((a) => [String(a.id), a.name + (a.active ? '' : ' (inactive)')]);
-  if (usedAreas.has(null)) areas.push(['none', '(sans zone)']);
-  fill($('c-area'), 'Toutes les zones', areas);
+  fillAreaFilter();
   const counters = [...new Set(S.counts.map((r) => r.counter))].sort((a, b) => a.localeCompare(b, 'fr'));
   fill($('c-counter'), 'Tous les compteurs', counters.map((c) => [c, c]));
+}
+
+// Zone filter of Comptages: a search box with completion, as the zone list can be long.
+// The choice is kept in the hidden #c-area (a zone id, 'none' or '' for all zones).
+const CA = { items: [], shown: [], active: 0, open: false, typed: false };
+const CA_MAX = 200; // rows drawn at once; typing narrows the rest
+
+/** The zones to offer, in tree order, each with its number of entries (sub-zones included). */
+function fillAreaFilter() {
+  const own = new Map();
+  for (const r of S.counts) own.set(r.area_id, (own.get(r.area_id) || 0) + 1);
+  const byId = new Map(S.areas.map((a) => [a.id, a]));
+  const branch = new Map(); // zoneKey → entries of the zone and of every zone below it
+  for (const [id, n] of own) {
+    const a = byId.get(id);
+    if (!a) continue;
+    const p = zoneKey(a.name).split('/');
+    for (let i = 1; i <= p.length; i++) { const k = p.slice(0, i).join('/'); branch.set(k, (branch.get(k) || 0) + n); }
+  }
+  CA.items = [
+    { v: '', name: 'Toutes les zones', n: S.counts.length, all: true },
+    ...(own.has(null) ? [{ v: 'none', name: '(sans zone)', n: own.get(null), hay: norm('sans zone aucune') }] : []),
+    ...S.areas.filter((a) => a.active || own.has(a.id)).map((a) => ({
+      v: String(a.id), name: a.name, code: a.code, area: true, inactive: !a.active,
+      n: branch.get(zoneKey(a.name)) || 0, hay: norm(`${a.name} ${a.code || ''}`),
+    })),
+  ];
+  if ($('c-area').value && !CA.items.some((it) => it.v === $('c-area').value)) $('c-area').value = '';
+  caLabel();
+  if (CA.open) caRender();
+}
+function caLabel() {
+  const v = $('c-area').value;
+  const it = CA.items.find((x) => x.v === v);
+  if (!CA.open) $('c-area-q').value = v ? (it ? it.name : S.areas.find((a) => String(a.id) === v)?.name || '') : '';
+  $('c-area-x').hidden = !v;
+  $('c-area-box').classList.toggle('on', !!v);
+}
+function setAreaFilter(v, apply = true) {
+  $('c-area').value = v ?? '';
+  caLabel();
+  if (apply) applyCountsFilter();
+}
+function caRender() {
+  const tests = CA.typed ? searchTests($('c-area-q').value) : [];
+  const list = tests.length ? CA.items.filter((it) => !it.all && tests.every((t) => t(it.hay))) : CA.items;
+  CA.shown = list.slice(0, CA_MAX);
+  CA.active = Math.min(CA.active, Math.max(0, CA.shown.length - 1));
+  const cur = $('c-area').value;
+  $('c-area-list').innerHTML = CA.shown.length
+    ? CA.shown.map((it, i) =>
+        `<div class="ca-item${i === CA.active ? ' active' : ''}${it.v === cur ? ' on' : ''}${it.n ? '' : ' none'}" role="option" id="ca-${i}" data-i="${i}" aria-selected="${it.v === cur}" title="${esc(it.name)}">` +
+        `<span class="grow" style="padding-left:${!tests.length && it.area ? zoneDepth(it.name) * 16 : 0}px">${it.area ? (tests.length ? zoneLabel(it.name) : esc(zoneLeaf(it.name))) : esc(it.name)}</span>` +
+        (it.code ? `<span class="lvl">${esc(it.code)}</span>` : '') +
+        (it.inactive ? '<span class="ca-off">inactive</span>' : '') +
+        `<span class="ca-n">${it.n ? num(it.n) : '–'}</span></div>`).join('') +
+      (list.length > CA_MAX ? `<p class="ca-more">et ${num(list.length - CA_MAX)} autres : tapez pour affiner</p>` : '')
+    : '<p class="ca-more">Aucune zone ne correspond</p>';
+  $('c-area-q').setAttribute('aria-activedescendant', CA.shown.length ? `ca-${CA.active}` : '');
+}
+function caMove(i) {
+  if (!CA.shown.length) return;
+  CA.active = Math.max(0, Math.min(CA.shown.length - 1, i));
+  document.querySelectorAll('#c-area-list .ca-item').forEach((el, j) => el.classList.toggle('active', j === CA.active));
+  $('c-area-q').setAttribute('aria-activedescendant', `ca-${CA.active}`);
+  $('ca-' + CA.active)?.scrollIntoView({ block: 'nearest' });
+}
+function caOpen() {
+  if (CA.open) return;
+  CA.open = true;
+  CA.typed = false;
+  CA.active = Math.max(0, CA.items.findIndex((it) => it.v === $('c-area').value));
+  caRender();
+  $('c-area-list').hidden = false;
+  $('c-area-q').setAttribute('aria-expanded', 'true');
+  $('c-area-q').select();
+  $('ca-' + CA.active)?.scrollIntoView({ block: 'nearest' });
+}
+function caClose() {
+  if (!CA.open) return;
+  CA.open = false;
+  $('c-area-list').hidden = true;
+  $('c-area-q').setAttribute('aria-expanded', 'false');
+  caLabel();
+}
+function caPick(i) {
+  const it = CA.shown[i];
+  if (!it) return;
+  caClose();
+  setAreaFilter(it.v);
+  $('c-area-q').blur();
+}
+function bindAreaFilter() {
+  const q = $('c-area-q');
+  q.addEventListener('focus', caOpen);
+  q.addEventListener('click', caOpen);
+  q.addEventListener('blur', caClose);
+  q.addEventListener('input', () => { if (!CA.open) caOpen(); CA.typed = true; CA.active = 0; caRender(); });
+  q.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!CA.open) return caOpen();
+      caMove(CA.active + (e.key === 'ArrowDown' ? 1 : -1));
+    } else if (e.key === 'PageDown' || e.key === 'PageUp') {
+      if (CA.open) { e.preventDefault(); caMove(CA.active + (e.key === 'PageDown' ? 10 : -10)); }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (CA.open) caPick(CA.active);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      caClose();
+      q.blur();
+    }
+  });
+  // keep the focus in the box while a zone is clicked
+  $('c-area-list').addEventListener('mousedown', (e) => e.preventDefault());
+  $('c-area-list').addEventListener('click', (e) => { const it = e.target.closest('.ca-item'); if (it) caPick(Number(it.dataset.i)); });
+  $('c-area-list').addEventListener('mousemove', (e) => { const it = e.target.closest('.ca-item'); if (it && Number(it.dataset.i) !== CA.active) caMove(Number(it.dataset.i)); });
+  $('c-area-x').addEventListener('mousedown', (e) => e.preventDefault());
+  $('c-area-x').addEventListener('click', () => { caClose(); setAreaFilter(''); });
 }
 
 function countsFiltered() {
@@ -699,7 +817,6 @@ function updateCountsInfo(shown) {
   if (shown === undefined) shown = t.getDataCount('active');
   $('c-info').innerHTML = shown === total ? `${num(total)} ${pl(total, 'saisie', 'saisies')}` : `<b>${num(shown)}</b> / ${num(total)} ${pl(total, 'saisie', 'saisies')}`;
   $('c-reset').hidden = !countsFiltered();
-  $('c-area').classList.toggle('on', !!$('c-area').value);
   $('c-counter').classList.toggle('on', !!$('c-counter').value);
 }
 
@@ -707,6 +824,7 @@ function resetCountsFilters() {
   const reload = $('c-deleted').checked;
   $('c-search').value = '';
   $('c-area').value = $('c-counter').value = '';
+  caLabel();
   for (const id of ['c-dups', 'c-unknown', 'c-sales', 'c-edited', 'c-deleted']) $(id).checked = false;
   tables.counts.clearHeaderFilter();
   applyCountsFilter();
@@ -1743,7 +1861,7 @@ function showCountsFor({ area, counter, text } = {}) {
     if (![...sel.options].some((o) => o.value === String(v))) sel.insertAdjacentHTML('beforeend', `<option value="${esc(v)}">${esc(v)}</option>`);
     sel.value = String(v);
   };
-  set($('c-area'), area);
+  if (area !== undefined) { $('c-area').value = String(area); caLabel(); }
   set($('c-counter'), counter);
   applyCountsFilter();
 }
@@ -2113,7 +2231,8 @@ function bind() {
   $('c-group').addEventListener('change', applyGrouping);
   let st;
   $('c-search').addEventListener('input', () => { clearTimeout(st); st = setTimeout(applyCountsFilter, 200); });
-  for (const id of ['c-dups', 'c-unknown', 'c-sales', 'c-edited', 'c-area', 'c-counter']) $(id).addEventListener('change', applyCountsFilter);
+  for (const id of ['c-dups', 'c-unknown', 'c-sales', 'c-edited', 'c-counter']) $(id).addEventListener('change', applyCountsFilter);
+  bindAreaFilter();
   $('c-reset').addEventListener('click', resetCountsFilters);
   // Column chooser (all tables).
   document.addEventListener('click', (e) => {

@@ -400,6 +400,27 @@ dialog input, dialog select { width: 100%; }
 .btn.ghost { background: none; border-color: transparent; box-shadow: none; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .btn.ghost:hover { background: var(--accent-soft); box-shadow: none; }
 .btn.small-btn { height: 34px; padding: 0 10px; font-size: 12.5px; }
+/* zone filter with completion */
+.combo { position: relative; display: flex; align-items: center; }
+.combo > svg { position: absolute; left: 11px; color: var(--muted); width: 16px; height: 16px; pointer-events: none; }
+.combo input { height: 38px; width: 230px; padding-left: 34px; padding-right: 32px; font-weight: 600; font-size: 13px; box-shadow: var(--sh-1); text-overflow: ellipsis; }
+.combo input::placeholder { color: var(--text); }
+.combo input:focus::placeholder { color: var(--faint); }
+.combo.on input { border-color: var(--accent); color: var(--text); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.combo.on input:focus { background: var(--card); }
+.combo-x { position: absolute; right: 6px; width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.combo-x:hover { background: var(--sunk); color: var(--text); }
+.combo-x svg { width: 14px; height: 14px; }
+.combo-list { position: absolute; top: calc(100% + 6px); left: 0; z-index: 60; width: max(100%, 360px); max-height: min(60vh, 440px); overflow: auto; padding: 6px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--sh-3); }
+.ca-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; font-size: 13.5px; cursor: pointer; white-space: nowrap; }
+.ca-item .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ca-item.active { background: var(--hover); }
+.ca-item.on { font-weight: 700; color: var(--accent); }
+.ca-item.none .grow { color: var(--muted); }
+.ca-item .lvl { min-width: 22px; height: 19px; font-size: 10.5px; }
+.ca-n { min-width: 28px; text-align: right; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ca-off { font-size: 11px; font-weight: 700; color: var(--warn); }
+.ca-more { margin: 0; padding: 8px 10px; color: var(--muted); font-size: 12.5px; }
 .select select.on { border-color: var(--accent); color: var(--text); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .icon-btn.on { color: var(--text); border-color: var(--accent); background: var(--accent-soft); }
 .icon-btn.danger-ico:hover { color: var(--bad); }
