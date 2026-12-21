@@ -12,7 +12,7 @@ import {
 const q = {
   areas: db.prepare('SELECT id, name, code, sort FROM areas WHERE active = 1 ORDER BY sort, name COLLATE NOCASE'),
   products: db.prepare(
-    'SELECT id, code, designation, barcode, price, unit, extra FROM products WHERE active = 1 ORDER BY code'
+    'SELECT id, code, designation, barcode, price, unit, extra, supplier_code FROM products WHERE active = 1 ORDER BY code'
   ),
   productById: db.prepare('SELECT id FROM products WHERE id = ?'),
   productByCode: db.prepare('SELECT id FROM products WHERE code = ?'),
@@ -30,10 +30,10 @@ const q = {
 };
 
 // The product list is the biggest payload and identical for every phone: build it once per version.
-// Row format: [id, code, designation, barcode, price, unit, extra], where extra holds the values of the
-// other CSV columns (supplier, family…) as one text, so the phones can search them too.
+// Row format: [id, code, designation, barcode, price, unit, extra, supplier_code], where extra holds the
+// values of the other CSV columns (supplier, family…) as one text, so the phones can search them too.
 // The expected stock is never sent: counters must not see it.
-const ROW_FORMAT = 2; // bump when the row format changes, so phones download the list again
+const ROW_FORMAT = 3; // bump when the row format changes, so phones download the list again
 let productsCache = { version: null, body: null };
 function extraText(json) {
   if (!json) return '';

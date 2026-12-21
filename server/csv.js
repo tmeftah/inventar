@@ -95,6 +95,10 @@ export const FIELDS = {
   code: ['code', 'productcode', 'itemcode', 'article', 'articlecode', 'artikel', 'artikelnummer', 'artnr', 'artikelnr', 'sku', 'ref', 'reference', 'item', 'itemno', 'itemnumber', 'number', 'nr', 'no', 'id', 'codearticle', 'material', 'materialnummer'],
   designation: ['designation', 'description', 'desc', 'name', 'productname', 'itemname', 'bezeichnung', 'beschreibung', 'libelle', 'label', 'product', 'produit', 'article_name', 'artikelbezeichnung', 'title', 'titel'],
   barcode: ['barcode', 'barcodes', 'ean', 'ean13', 'ean8', 'gtin', 'upc', 'codebarre', 'codebarres', 'codeabarre', 'codeabarres', 'strichcode', 'eancode'],
+  // the supplier's reference of the product (not the supplier's name)
+  supplier_code: ['codefournisseur', 'codefournisseurs', 'codefrs', 'codearticlefournisseur', 'reffournisseur', 'reffrs', 'reffour', 'referencefournisseur', 'articlefournisseur',
+    'suppliercode', 'supplierref', 'supplierreference', 'supplieritemcode', 'supplierpartnumber', 'supplierpartno', 'vendorcode', 'vendorref', 'vendoritemcode', 'vendorpartnumber',
+    'lieferantenartikelnummer', 'lieferantenartnr', 'lieferantennr', 'bestellnummer', 'bestellnr'],
   price: ['price', 'prix', 'preis', 'unitprice', 'prixunitaire', 'pu', 'vk', 'vkpreis', 'ek', 'ekpreis', 'cost', 'cout', 'prixachat', 'prixvente', 'einzelpreis'],
   unit: ['unit', 'unite', 'einheit', 'uom', 'me', 'mengeneinheit'],
   stock: ['stock', 'qty', 'quantity', 'quantite', 'menge', 'bestand', 'expected', 'expectedqty', 'theoretical', 'theorique', 'stocktheorique', 'sollbestand', 'onhand'],
@@ -141,14 +145,14 @@ export function suggestMapping(headers) {
   const norm = headers.map(normaliseHeader);
   const mapping = {};
   const used = new Set();
+  const pick = (field, idx) => { mapping[field] = idx; if (idx !== -1) used.add(idx); };
+  // exact names first for every field, so a looser match of one field ("ref…" for the code) never
+  // takes the column another field names exactly ("Réf. fournisseur")
+  for (const [field, names] of Object.entries(FIELDS)) pick(field, norm.findIndex((h, i) => !used.has(i) && names.includes(h)));
   for (const [field, names] of Object.entries(FIELDS)) {
-    let idx = norm.findIndex((h, i) => !used.has(i) && names.includes(h));
-    if (idx === -1) {
-      // Looser: header starts with a known name, e.g. "EAN-Code" or "Prix HT".
-      idx = norm.findIndex((h, i) => !used.has(i) && h && names.some((n) => n.length >= 3 && h.startsWith(n)));
-    }
-    mapping[field] = idx;
-    if (idx !== -1) used.add(idx);
+    if (mapping[field] !== -1) continue;
+    // Looser: header starts with a known name, e.g. "EAN-Code" or "Prix HT".
+    pick(field, norm.findIndex((h, i) => !used.has(i) && h && names.some((n) => n.length >= 3 && h.startsWith(n))));
   }
   return mapping;
 }

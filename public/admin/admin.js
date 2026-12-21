@@ -1773,6 +1773,7 @@ async function buildProductsTable() {
       },
       { title: 'Désignation', field: 'designation', minWidth: 220, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
       { title: 'Code(s)-barres', field: 'barcode', width: 180, editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => `<span class="code">${esc((c.getValue() || '').replace(/\|/g, ' · '))}</span>` },
+      { title: 'Code fournisseur', field: 'supplier_code', width: 200, editor: 'input', headerFilter: 'input', cssClass: 'editable', headerTooltip: 'Référence de l\'article chez le fournisseur', formatter: (c) => `<span class="code">${esc(c.getValue() || '')}</span>` },
       { title: 'Prix', field: 'price', width: 100, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => price3(c.getValue()), ...NUM_FILTER },
       { title: 'Unité', field: 'unit', width: 92, editor: 'input', cssClass: 'editable', headerFilter: 'input' },
       // read-only: the stock only changes by validating a count (Inventaire)
@@ -1968,7 +1969,7 @@ function applyProductsFilter() {
     if (status === 'counted' && !(r.entries > 0)) return false;
     if (status === 'uncounted' && r.entries > 0) return false;
     if (!q.length) return true;
-    const h = norm([r.code, r.designation, r.barcode, r.extra || ''].join(SEP));
+    const h = norm([r.code, r.designation, r.barcode, r.supplier_code, r.extra || ''].join(SEP));
     return q.every((test) => test(h));
   });
   updateProductsInfo();
@@ -1996,7 +1997,7 @@ async function previewImport(file) {
   try {
     preview = await api('/api/admin/products/preview', { body: file, headers: { 'Content-Type': 'text/csv' } });
   } catch (e) { $('p-file').value = ''; return fail(e); }
-  const labels = { code: 'Code *', designation: 'Désignation', barcode: 'Code-barres', price: 'Prix', unit: 'Unité', stock: 'Stock', zone: 'Zone / emplacement' };
+  const labels = { code: 'Code *', designation: 'Désignation', barcode: 'Code-barres', supplier_code: 'Code fournisseur', price: 'Prix', unit: 'Unité', stock: 'Stock', zone: 'Zone / emplacement' };
   $('i-file').textContent = `« ${file.name} »`;
   $('i-meta').textContent = `${num(preview.rowCount)} lignes · ${preview.headers.length} colonnes · ${preview.encoding} · « ${preview.delimiter === '\t' ? 'TAB' : preview.delimiter} »`;
   $('i-map').innerHTML = preview.fields
@@ -2070,7 +2071,7 @@ function openProductDialog(pre = {}) {
       $('n-err').textContent = '';
       try {
         created = await api('/api/admin/products', {
-          json: { code: $('n-code').value, designation: $('n-designation').value, barcode: $('n-barcode').value, price: $('n-price').value, unit: $('n-unit').value, zone: $('n-zone').value },
+          json: { code: $('n-code').value, designation: $('n-designation').value, barcode: $('n-barcode').value, supplier_code: $('n-supplier').value, price: $('n-price').value, unit: $('n-unit').value, zone: $('n-zone').value },
         });
         d.close('ok');
       } catch (err) { $('n-err').textContent = err.message; }
@@ -2415,6 +2416,7 @@ async function openInspector(ref) {
 
   $('dr-title').textContent = p.designation || p.code;
   $('dr-sub').innerHTML = [`<span class="code">${esc(p.code)}</span>`, p.barcode ? `<span class="code">${esc(p.barcode.replace(/\|/g, ' · '))}</span>` : '',
+    p.supplier_code ? `<span title="Code fournisseur">Fourn. <span class="code">${esc(p.supplier_code)}</span></span>` : '',
     has(p.price) ? `<span>${price3(p.price)}${p.unit ? ' / ' + esc(p.unit) : ''}</span>` : '', p.zone ? `<span title="Zone où l'article est rangé">Zone ${esc(p.zone)}</span>` : '', p.active ? '' : '<span class="badge del">inactif</span>'].filter(Boolean).join('');
 
   const pct = has(p.stock) && p.stock > 0 ? (net / p.stock) * 100 : null;
@@ -2548,14 +2550,14 @@ function renderPalette() {
     };
     const prods = [];
     for (const p of S.products) {
-      if (!match(norm([p.code, p.designation, p.barcode].join(' ')))) continue;
+      if (!match(norm([p.code, p.designation, p.barcode, p.supplier_code].join(' ')))) continue;
       prods.push([score(p), p]);
       if (prods.length >= 500) break;
     }
     prods.sort((a, b) => b[0] - a[0]);
     prods.forEach((x, i) => (prods[i] = x[1]));
     items = items.concat(prods.slice(0, 8).map((p) => cmd('Articles', 'products', p.designation || p.code, () => openInspector(p.id),
-      [p.code, p.barcode && p.barcode.replace(/\|/g, ' · '), p.entries ? `${p.entries} ${pl(p.entries, 'saisie', 'saisies')}` : 'non compté'].filter(Boolean).join(' · '))));
+      [p.code, p.barcode && p.barcode.replace(/\|/g, ' · '), p.supplier_code && 'Fourn. ' + p.supplier_code, p.entries ? `${p.entries} ${pl(p.entries, 'saisie', 'saisies')}` : 'non compté'].filter(Boolean).join(' · '))));
     items = items.concat(S.areas.filter((a) => match(norm(a.name + ' ' + (a.code || '')))).slice(0, 5)
       .map((a) => cmd('Zones', 'areas', a.name, () => showCountsFor({ area: a.id }), 'Voir les saisies de la zone')));
     const counters = [...new Set(S.counts.map((r) => r.counter))].filter((c) => match(norm(c))).slice(0, 5);

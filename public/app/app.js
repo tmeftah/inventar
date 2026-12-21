@@ -242,6 +242,50 @@ function handleAuthLost() {
 }
 
 // ------------------------------------------------------------------ screens
+/** The names already used on this phone, one tap to pick one; returns how many there are. */
+function renderNameChips() {
+  const names = LS.get('names', []);
+  $('name-chips').innerHTML = names
+    .map((n) => `<button type="button" class="name-chip" data-name="${esc(n)}"><span class="avatar sm">${esc(initials(n))}</span>${esc(n)}</button>`)
+    .join('');
+  $('name-hint').hidden = !names.length;
+  return names.length;
+}
+
+/** A long press on a name chip offers to remove that name from the phone's list (confirmed first). */
+function bindNameLongPress() {
+  const box = $('name-chips');
+  let st = null;
+  let fired = false;
+  const cancel = () => { if (st) clearTimeout(st.timer); st = null; };
+  box.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('[data-name]');
+    if (!b || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    cancel();
+    fired = false;
+    st = {
+      x: e.clientX,
+      y: e.clientY,
+      timer: setTimeout(async () => {
+        st = null;
+        fired = true;
+        if (navigator.vibrate) navigator.vibrate(30);
+        const n = b.dataset.name;
+        if (!(await confirmBox(`Retirer « ${n} » de la liste des noms ?`, 'Retirer'))) return;
+        LS.set('names', LS.get('names', []).filter((x) => x !== n));
+        if (!renderNameChips()) $('name').focus();
+        toast('Nom retiré', 'good');
+      }, 550),
+    };
+  });
+  box.addEventListener('pointermove', (e) => { if (st && Math.hypot(e.clientX - st.x, e.clientY - st.y) > 10) cancel(); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) box.addEventListener(ev, cancel);
+  // the browser's own long-press menu would cover the question
+  box.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-name]')) e.preventDefault(); });
+  // the click that ends a long press must not also pick the name
+  box.addEventListener('click', (e) => { if (fired) { fired = false; e.stopImmediatePropagation(); } }, true);
+}
+
 const screens = ['s-pin', 's-name', 's-area', 's-home', 's-scan'];
 function show(id) {
   const prev = screens.find((s) => !$(s).hidden);
@@ -254,11 +298,7 @@ function show(id) {
   if (id === 's-pin') setTimeout(() => $('pin').focus(), 50);
   if (id === 's-name') {
     $('name').value = S.name;
-    const names = LS.get('names', []);
-    $('name-chips').innerHTML = names
-      .map((n) => `<button type="button" class="name-chip" data-name="${esc(n)}"><span class="avatar sm">${esc(initials(n))}</span>${esc(n)}</button>`)
-      .join('');
-    if (!names.length) setTimeout(() => $('name').focus(), 50);
+    if (!renderNameChips()) setTimeout(() => $('name').focus(), 50);
   }
   if (id === 's-area') {
     // open on the level of the current zone
@@ -322,7 +362,7 @@ function buildHay() {
   const hay = new Array(rows.length);
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
-    hay[i] = norm([r[1], r[2], r[3], priceForms(r[4]), r[5], r[6]].map((v) => v ?? '').join(SEP));
+    hay[i] = norm([r[1], r[2], r[3], priceForms(r[4]), r[5], r[6], r[7]].map((v) => v ?? '').join(SEP));
   }
   S.hay = hay;
 }
@@ -769,7 +809,7 @@ function renderSearch() {
     ? found
         .map((r) => {
           const h = here(r);
-          const meta = [highlight(r[1], words), r[3] ? highlight(String(r[3]).replace(/\|/g, ', '), words) : '', fmtPrice(r[4]) ? esc(fmtPrice(r[4])) + (r[5] ? ' / ' + esc(r[5]) : '') : '']
+          const meta = [highlight(r[1], words), r[3] ? highlight(String(r[3]).replace(/\|/g, ', '), words) : '', r[7] ? 'Fourn. ' + highlight(r[7], words) : '', fmtPrice(r[4]) ? esc(fmtPrice(r[4])) + (r[5] ? ' / ' + esc(r[5]) : '') : '']
             .filter(Boolean).join(' · ');
           return `<button class="item" type="button" data-id="${r[0]}"><span class="st prod">${icon('box')}</span>` +
             `<span class="main"><span class="t">${highlight(r[2] || r[1], words)}</span><span class="s">${meta}</span></span>` +
@@ -784,17 +824,21 @@ function renderSearch() {
 
 // --------------------------------------------------------------- qty sheet
 // Own number pad: big keys, no system keyboard covering the screen, and simple sums for cartons
-// and shelves: "4×12" = 48, "12+7+3" = 22. A keyboard or hand scanner also works (see onPadKey).
+// and shelves: "4×12" = 48, "12+7+3" = 22. Division counts by weight: 1250 g of screws at 2,5 g
+// each is "1250÷2,5" = 500 pieces (a division gives whole pieces: 1253÷2,5 ≈ 501). A keyboard or
+// hand scanner also works (see onPadKey).
 let sheetCtx = null; // { product, barcode, fromScan }
 const Q = { expr: '', lastKey: 0, burst: 0, before: '' };
-const OPS = ['+', '−', '×'];
+const OPS = ['+', '−', '×', '÷'];
+const OP_RE = /[+−×÷]/;
 
-/** Value of the expression: × before + and −; a trailing operator is ignored. NaN when empty. */
+/** Value of the expression: × and ÷ before + and −, left to right; a trailing operator is ignored. NaN when empty. */
 function qtyEval(expr) {
-  const toks = expr.replace(/,/g, '.').match(/[+−×]|[0-9.]+/g);
+  const toks = expr.replace(/,/g, '.').match(/[+−×÷]|[0-9.]+/g);
   if (!toks) return NaN;
   let sum = 0;
   let prod = null;
+  let mul = '×';
   let sign = 1;
   let expectNum = true;
   for (const t of toks) {
@@ -803,9 +847,11 @@ function qtyEval(expr) {
       if (OPS.includes(t)) continue;
       const n = Number(t);
       if (!Number.isFinite(n)) return NaN;
-      prod = prod === null ? n : prod * n;
+      if (prod !== null && mul === '÷' && n === 0) return NaN; // division by 0
+      prod = prod === null ? n : mul === '÷' ? prod / n : prod * n;
       expectNum = false;
-    } else if (t === '×') {
+    } else if (t === '×' || t === '÷') {
+      mul = t;
       expectNum = true;
     } else {
       sum += sign * prod;
@@ -818,15 +864,30 @@ function qtyEval(expr) {
   return sum + sign * prod;
 }
 
+/**
+ * The quantity the expression gives: { v, exact }. With a division it is a number of pieces, so it is
+ * rounded to a whole number (exact keeps the value before rounding); otherwise to 3 decimals.
+ */
+function qtyValue(expr) {
+  const exact = qtyEval(expr);
+  if (!Number.isFinite(exact)) return { v: NaN, exact };
+  const v = expr.includes('÷') ? Math.round(exact) : Math.round(exact * 1000) / 1000;
+  return { v: v === 0 ? 0 : v, exact }; // no −0
+}
+
 function renderQty(bump) {
   const e = Q.expr;
-  const v = qtyEval(e);
-  const hasOp = /\d[+−×]/.test(e);
+  const { v, exact } = qtyValue(e);
+  const hasOp = /\d[+−×÷]/.test(e);
   const val = $('q-val');
-  $('q-expr').textContent = hasOp ? e.replace(/([+−×])/g, ' $1 ') + ' =' : '';
+  // "1253 ÷ 2,5 = 501,2 ≈" when the division was rounded to whole pieces
+  const rounded = Number.isFinite(v) && Math.abs(exact - v) > 1e-9;
+  const ex = $('q-expr');
+  ex.textContent = hasOp ? e.replace(/([+−×÷])/g, ' $1 ') + (rounded ? ` = ${qtyText(Math.round(exact * 1000) / 1000)} ≈` : ' =') : '';
+  ex.classList.toggle('long', ex.textContent.length > 18);
   val.classList.toggle('empty', !e);
   $('q-clear-val').hidden = !e;
-  const shown = !e ? '0' : hasOp ? (Number.isFinite(v) ? qtyText(Math.round(v * 1000) / 1000) : '…') : e;
+  const shown = !e ? '0' : hasOp ? (Number.isFinite(v) ? qtyText(v) : '…') : e;
   val.textContent = (S.saleMode && e && !shown.startsWith('−') ? '−' : '') + shown;
   val.classList.toggle('long', val.textContent.length > 7);
   if (bump) { val.classList.remove('bump'); void val.offsetWidth; val.classList.add('bump'); }
@@ -835,7 +896,7 @@ function renderQty(bump) {
 function padKey(k) {
   let e = Q.expr;
   const last = e.slice(-1);
-  const token = e.split(/[+−×]/).pop();
+  const token = e.split(OP_RE).pop();
   if (/^\d$/.test(k)) {
     if (token.replace(',', '').length >= 9) return;
     e = token === '0' ? e.slice(0, -1) + k : e + k;
@@ -861,7 +922,7 @@ function openSheet(product, barcode, fromScan) {
   if (product) {
     $('p-name').textContent = product[2] || product[1];
     $('p-name').className = 'p-name';
-    $('p-meta').textContent = [product[1], product[3] ? String(product[3]).replace(/\|/g, ', ') : ''].filter(Boolean).join(' · ');
+    $('p-meta').textContent = [product[1], product[3] ? String(product[3]).replace(/\|/g, ', ') : '', product[7] ? 'Fourn. ' + product[7] : ''].filter(Boolean).join(' · ');
     $('p-price').textContent = fmtPrice(product[4]) ? fmtPrice(product[4]) + (product[5] ? ' / ' + product[5] : '') : '';
     $('q-unit').textContent = product[5] || '';
   } else {
@@ -899,10 +960,12 @@ function setSaleMode(on) {
 async function submitSheet(e) {
   e.preventDefault();
   if (!sheetCtx) return;
-  let qty = qtyEval(Q.expr);
+  let qty = qtyValue(Q.expr).v;
   // Count mode accepts 0 (nothing on the shelf) and a negative result; a sale needs a quantity.
-  if (!Number.isFinite(qty) || (S.saleMode && qty === 0)) { toast('Saisissez une quantité', 'bad'); return; }
-  qty = Math.round(qty * 1000) / 1000;
+  if (!Number.isFinite(qty) || (S.saleMode && qty === 0)) {
+    toast(/÷0(?:[,]0*)?(?![0-9,])/.test(Q.expr) ? 'Division par zéro' : 'Saisissez une quantité', 'bad');
+    return;
+  }
   if (S.saleMode) qty = -Math.abs(qty);
   if (Math.abs(qty) >= 100000 && !(await confirmBox(`La quantité ${qtyText(qty)} est très élevée. Est-elle correcte ?`, 'Oui, enregistrer', false, false))) return;
   const ctx = sheetCtx;
@@ -919,7 +982,7 @@ async function submitSheet(e) {
 }
 
 function stepQty(d) {
-  const cur = qtyEval(Q.expr);
+  const cur = qtyValue(Q.expr).v;
   const c = Number.isFinite(cur) ? cur : 0;
   // Never step from a positive value into a negative one by accident (use the « Vente » switch).
   const next = c >= 0 ? Math.max(0, c + d) : c + d;
@@ -934,7 +997,7 @@ function stepQty(d) {
 function onPadKey(e) {
   if (!isOpen($('sheet')) || isOpen($('confirm'))) return;
   const now = Date.now();
-  const map = { '*': '×', x: '×', X: '×', '-': '−', '.': ',', Backspace: 'back', Delete: 'clear' };
+  const map = { '*': '×', x: '×', X: '×', '/': '÷', ':': '÷', '-': '−', '.': ',', Backspace: 'back', Delete: 'clear' };
   const k = map[e.key] || e.key;
   if (/^\d$/.test(k)) {
     if (now - Q.lastKey > 120) { Q.burst = 0; Q.before = Q.expr; }
@@ -1330,6 +1393,7 @@ function bind() {
   };
   $('f-name').addEventListener('submit', (e) => { e.preventDefault(); setName($('name').value); });
   $('name-chips').addEventListener('click', (e) => { const b = e.target.closest('[data-name]'); if (b) setName(b.dataset.name); });
+  bindNameLongPress();
 
   $('area-list').addEventListener('click', (e) => {
     const o = e.target.closest('[data-open]');

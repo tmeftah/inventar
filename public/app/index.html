@@ -65,6 +65,7 @@
     <form id="f-name" class="ob-card" autocomplete="off">
       <div class="steps" aria-hidden="true"><i class="done"></i><i class="on"></i><i></i></div>
       <div class="name-chips" id="name-chips"></div>
+      <p class="name-hint" id="name-hint" hidden>Appui long sur un nom pour le retirer</p>
       <label for="name">Votre nom</label>
       <input id="name" class="big-input" type="text" required maxlength="80" autocapitalize="words" placeholder="Prénom Nom">
       <button class="btn primary block lg" type="submit">Continuer</button>
@@ -198,10 +199,19 @@
         <button type="button" class="step" data-step="1" aria-label="Plus">+</button>
       </div>
       <div class="pad" id="pad">
-        <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button><button type="button" class="op" data-k="back" aria-label="Effacer le dernier chiffre (appui long : tout effacer)"><svg><use href="#i-backspace"/></svg></button>
-        <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button><button type="button" class="op" data-k="×" aria-label="Multiplier">×</button>
-        <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button><button type="button" class="op" data-k="+" aria-label="Ajouter">+</button>
-        <button type="button" class="soft" data-k="clear" aria-label="Effacer la quantité">Effacer</button><button type="button" data-k="0">0</button><button type="button" data-k=",">,</button><button type="button" class="op" data-k="−" aria-label="Soustraire">−</button>
+        <div class="pad-num">
+          <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+          <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+          <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+          <button type="button" class="soft" data-k="clear" aria-label="Effacer la quantité">Effacer</button><button type="button" data-k="0">0</button><button type="button" data-k=",">,</button>
+        </div>
+        <div class="pad-ops">
+          <button type="button" class="op" data-k="back" aria-label="Effacer le dernier chiffre (appui long : tout effacer)"><svg><use href="#i-backspace"/></svg></button>
+          <button type="button" class="op" data-k="×" aria-label="Multiplier">×</button>
+          <button type="button" class="op" data-k="÷" aria-label="Diviser (comptage au poids : poids total ÷ poids d'une pièce)">÷</button>
+          <button type="button" class="op" data-k="+" aria-label="Ajouter">+</button>
+          <button type="button" class="op" data-k="−" aria-label="Soustraire">−</button>
+        </div>
       </div>
       <div class="row">
         <button type="button" class="btn ghost-btn" id="q-cancel">Annuler</button>

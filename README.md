@@ -85,9 +85,10 @@ All data is in `./data` (`inventar.db` plus `backups/`). The app also writes an 
 
 ## Workflow
 
-1. **Admin → Products → Import CSV.** Columns are detected automatically (code, designation, barcode, price, unit, expected stock, zone) and can be re-mapped before importing. The file may use `;`, `,` or tab as separator, in UTF-8 or Windows-1252 (Excel default).
+1. **Admin → Products → Import CSV.** Columns are detected automatically (code, designation, barcode, supplier code, price, unit, expected stock, zone) and can be re-mapped before importing. The file may use `;`, `,` or tab as separator, in UTF-8 or Windows-1252 (Excel default).
    - Products are matched by **code**: re-importing updates existing products and adds new ones. A column mapped to “—” keeps its current values.
    - Several barcodes per product: separate them with `|`.
+   - **Supplier code** (*Code fournisseur*, *Réf. fournisseur*, *Supplier code*, *Lieferantenartikelnummer*, *Bestellnummer*…): the supplier's reference of the product. A column with the supplier's name (*Fournisseur*) is not taken for it. It is in Products (*Code fournisseur*, editable), in *Nouvel article* and in the product panel. The admin search and the phones search it too, and the phone shows it under the product name.
    - Other columns are kept as extra info.
    - **Zones** (*Zone*, *Emplacement*, *Localisation*, *Rayon*, *Lagerort*…): where the product is kept, as the zone's name or code in Zones. Several zones are separated by `|` (`Rayon 1|Réserve`). Case, accents and punctuation don't matter (`outillage a main` = `Outillage à main`). A sub-zone is written with `/` (`Réserve / Allée 1`); one that does not exist yet is counted as its nearest existing parent and is not reported as unknown. The product then appears in those zones on the Plan 3D before anyone counts it. After the import, a message lists the zone names of the file that match no zone.
    - In Products, a product in several zones (listed in its zones, holding stock or counted there) has an arrow and a zone count next to its code. Click either to open a panel under the row: its zones as a small tree, each with its stock there, its share of the product's stock, the count in progress (*en cours*) and *hors liste* for a zone that is not among its zones. *Sans zone* holds stock without a zone. The panel belongs to the row, not to a column, so moving or hiding columns does not affect it, and it stays on the left when the table scrolls sideways. Open panels stay open when the list reloads.
@@ -98,7 +99,8 @@ All data is in `./data` (`inventar.db` plus `backups/`). The app also writes an 
 4. **Counters** open the URL in Chrome, enter the code, their name and their area, then scan or search. They can:
    - count the same product as many times as needed;
    - count unknown barcodes (the admin can assign them to a product later);
-   - type the quantity on the built-in number pad, including sums like `12+7` or `4×12` (× is worked out before + and −); clear it with the × in the display, the *Effacer* key or a long press on ⌫;
+   - type the quantity on the built-in number pad, including sums like `12+7` or `4×12` (× and ÷ are worked out before + and −); clear it with the × in the display, the *Effacer* key or a long press on ⌫;
+   - **count by weight** with ÷: weigh the screws and divide by the weight of one, e.g. `1250÷2,5` = 500, or weigh 10 of them: `1250÷25×10` = 500. A division gives whole pieces: `1253÷2,5` shows `= 501,2 ≈` and saves 501. On a keyboard, `/` types ÷;
    - undo an entry right after saving it (*Annuler* in the message);
    - delete their own entries from “Mes saisies”: swipe left or tap, then confirm; *Annuler* puts a deleted entry back;
    - open the menu (their name, top left) to see their totals, change area or name, switch light/dark theme, sync now or end the session;

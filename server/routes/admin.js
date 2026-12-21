@@ -57,7 +57,7 @@ const q = {
   maxAreaSort: db.prepare('SELECT COALESCE(MAX(sort), 0) AS m FROM areas'),
 
   products: db.prepare(`
-    SELECT p.id, p.code, p.designation, p.barcode, p.price, p.unit, p.stock, p.zone, p.active, p.updated_at,
+    SELECT p.id, p.code, p.designation, p.barcode, p.supplier_code, p.price, p.unit, p.stock, p.zone, p.active, p.updated_at,
            p.extra,
            (SELECT COUNT(*) FROM counts c WHERE c.product_id = p.id AND c.deleted_at IS NULL AND c.inventory_id IS NULL) AS entries
     FROM products p ORDER BY p.code`),
@@ -389,6 +389,7 @@ export default async function adminRoutes(app) {
             if (f === 'price' || f === 'stock') rec[f] = parseNumber(v);
             else if (f === 'barcode') rec[f] = cleanBarcodes(v);
             else if (f === 'zone') rec[f] = cleanZones(v);
+            else if (f === 'supplier_code') rec[f] = v.slice(0, 100);
             else rec[f] = v.slice(0, 500);
           }
           const extra = {};
@@ -438,8 +439,8 @@ export default async function adminRoutes(app) {
       if (q.productByCode.get(code)) return reply.code(409).send({ error: 'Ce code existe déjà' });
       // no stock: it comes from counting (or from the CSV import)
       const info = db
-        .prepare('INSERT INTO products (code, designation, barcode, price, unit, zone) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(code, str(b.designation, 500), cleanBarcodes(b.barcode), parseNumber(b.price), str(b.unit, 50), cleanZones(b.zone));
+        .prepare('INSERT INTO products (code, designation, barcode, supplier_code, price, unit, zone) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(code, str(b.designation, 500), cleanBarcodes(b.barcode), str(b.supplier_code, 100), parseNumber(b.price), str(b.unit, 50), cleanZones(b.zone));
       const linked = linkUnknown();
       bumpProductsVersion();
       return { ...q.productById.get(info.lastInsertRowid), linked };
@@ -483,6 +484,7 @@ export default async function adminRoutes(app) {
       }
       if ('designation' in b) set.designation = str(b.designation, 500);
       if ('barcode' in b) set.barcode = cleanBarcodes(b.barcode);
+      if ('supplier_code' in b) set.supplier_code = str(b.supplier_code, 100);
       if ('unit' in b) set.unit = str(b.unit, 50);
       if ('price' in b) set.price = parseNumber(b.price);
       if ('zone' in b) set.zone = cleanZones(b.zone);

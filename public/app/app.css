@@ -132,7 +132,9 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 .name-chips { display: flex; flex-wrap: wrap; gap: .5rem; }
 .name-chips:empty { display: none; }
 .name-chip { display: inline-flex; align-items: center; gap: .55rem; padding: .45rem .9rem .45rem .45rem; border-radius: 999px; border: 1.5px solid var(--line); background: var(--card-2); font-weight: 700; }
+.name-chip { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .name-chip:active { transform: scale(.97); }
+.name-hint { margin: .4rem 0 0; font-size: .8rem; color: var(--muted); }
 
 /* ---------- top bars ---------- */
 .topbar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: .8rem; padding: calc(.7rem + env(safe-area-inset-top)) 1rem .7rem; background: var(--bg); }
@@ -341,7 +343,9 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
   flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 76px; padding: .2rem 2.6rem;
   border-radius: var(--r-s); background: var(--card-2); border: 2px solid var(--brand); position: relative; overflow: hidden;
 }
-#q-expr { font: 700 .95rem var(--mono); color: var(--muted); min-height: 1.1em; }
+/* one line, over the whole box (the clear button sits lower); long sums in a smaller size */
+#q-expr { font: 700 .95rem var(--mono); color: var(--muted); min-height: 1.1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100% + 4.4rem); margin: 0 -2.2rem; }
+#q-expr.long { font-size: .78rem; }
 #q-val { font: 800 2.5rem/1.05 var(--mono); letter-spacing: -.02em; }
 #q-val.empty { color: var(--faint); }
 #q-val.bump { animation: bump .18s var(--ease); }
@@ -351,7 +355,11 @@ input[type="search"]::-webkit-search-cancel-button { display: none; }
 .qty-card.sale #qty { border-color: var(--sale); }
 .qty-card.sale #q-val { color: var(--text); }
 
-.pad { display: grid; grid-template-columns: repeat(4, 1fr); gap: .45rem; }
+/* digits 3 × 4 on the left; the operators (⌫ × ÷ + −) share the same height on the right */
+.pad { display: grid; grid-template-columns: 3fr 1fr; gap: .45rem; }
+.pad-num { display: grid; grid-template-columns: repeat(3, 1fr); gap: .45rem; }
+.pad-ops { display: grid; grid-template-rows: repeat(5, 1fr); gap: .45rem; }
+.pad-ops button { height: auto; min-height: 0; font-size: 1.45rem; }
 .pad button { height: 56px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--key); box-shadow: 0 2px 0 var(--line); font: 700 1.6rem var(--mono); color: var(--text); display: grid; place-items: center; transition: transform .08s, background .1s; }
 .pad button:active { transform: scale(.94); background: var(--key-press); }
 .pad .op { background: var(--key-op); color: var(--text); font-weight: 800; }

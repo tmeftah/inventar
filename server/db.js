@@ -193,6 +193,10 @@ const migrations = [
   CREATE INDEX idx_transfers_product ON transfers(product_id, id);
   CREATE INDEX idx_transfers_inventory ON transfers(inventory_id);
   `,
+  // 8: the supplier's reference of a product (Articles › Code fournisseur, from the import too)
+  `
+  ALTER TABLE products ADD COLUMN supplier_code TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 function migrate() {
