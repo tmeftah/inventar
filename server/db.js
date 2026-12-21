@@ -232,6 +232,26 @@ export function bumpProductsVersion() {
   return v;
 }
 
+// Version of the data for the admin's lists: total_changes() counts every row written through this connection,
+// data_version changes when another process commits (a script, the sqlite3 shell), and BOOT starts a new series
+// at each start, when both reset. Any write anywhere changes it, so a list is either answered "unchanged" (304)
+// or sent whole: never half old.
+const BOOT = Date.now().toString(36);
+const totalChanges = db.prepare('SELECT total_changes()').pluck();
+export const dataTag = () => `"d${BOOT}-${db.pragma('data_version', { simple: true })}-${totalChanges.get()}"`;
+
+/**
+ * Answer a GET with the data version as ETag: 304 without a body when the browser already has this version,
+ * otherwise build() (synchronous, so no write can slip between reading the version and the data).
+ */
+export function tagged(req, reply, build) {
+  const tag = dataTag();
+  reply.header('ETag', tag).header('Cache-Control', 'private, no-cache');
+  // a proxy that compresses may weaken the ETag (W/"…"); the version is the same
+  if (String(req.headers['if-none-match'] || '').replace(/^W\//, '') === tag) return reply.code(304).send();
+  return build();
+}
+
 export function nowIso() {
   return new Date().toISOString();
 }

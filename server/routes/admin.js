@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { db, settings, nowIso, bumpProductsVersion, backupTo } from '../db.js';
+import { db, settings, nowIso, bumpProductsVersion, backupTo, tagged } from '../db.js';
 import { config } from '../config.js';
 import {
   checkAdminPassword,
@@ -178,7 +178,9 @@ export default async function adminRoutes(app) {
     transferRoutes(adm);
 
     // -------------------------------------------------------------- counts
-    adm.get('/api/admin/counts', async (req) => (req.query.deleted === '1' ? q.countsAll.all() : q.counts.all()));
+    // the big lists answer 304 when nothing was written since the browser's copy (see tagged in db.js)
+    adm.get('/api/admin/counts', async (req, reply) =>
+      tagged(req, reply, () => (req.query.deleted === '1' ? q.countsAll.all() : q.counts.all())));
 
     adm.post('/api/admin/counts', async (req, reply) => {
       const b = req.body || {};
@@ -298,8 +300,8 @@ export default async function adminRoutes(app) {
     });
 
     // ------------------------------------------------------------- reports
-    adm.get('/api/admin/summary', async (req) =>
-      summary(req.query.by || 'product', { mode: req.query.mode, uncounted: req.query.uncounted === '1' })
+    adm.get('/api/admin/summary', async (req, reply) =>
+      tagged(req, reply, () => summary(req.query.by || 'product', { mode: req.query.mode, uncounted: req.query.uncounted === '1' }))
     );
 
     adm.get('/api/admin/export.xlsx', async (req, reply) => {
@@ -320,14 +322,14 @@ export default async function adminRoutes(app) {
 
     // ------------------------------------------------------------ products
     // zones: [{ area, stock, entries, qty }] where the product has stock or entries in progress
-    adm.get('/api/admin/products', async () => {
+    adm.get('/api/admin/products', async (req, reply) => tagged(req, reply, () => {
       const zones = new Map();
       for (const z of q.productZoneRows.all()) {
         if (!zones.has(z.id)) zones.set(z.id, []);
         zones.get(z.id).push({ area: z.name, sort: z.sort, stock: z.stock, entries: z.entries, qty: z.qty });
       }
       return q.products.all().map((p) => (zones.has(p.id) ? { ...p, zones: zones.get(p.id) } : p));
-    });
+    }));
 
     adm.post('/api/admin/products/preview', async (req, reply) => {
       if (!Buffer.isBuffer(req.body) || !req.body.length) return reply.code(400).send({ error: 'Fichier vide' });

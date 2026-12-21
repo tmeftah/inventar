@@ -65,20 +65,27 @@ function toast(msg, kind = '') {
   toastTimer = setTimeout(() => (t.hidden = true), Math.max(kind === 'bad' ? 5000 : 2500, String(msg).length * 55)); // long messages stay longer
 }
 
-async function api(path, { method, json, body, headers } = {}) {
-  const opts = { method: method || (json !== undefined || body ? 'POST' : 'GET'), headers: { ...headers }, credentials: 'same-origin' };
+/**
+ * signal: cancels the request (AbortController). etag: the version the caller already has; the answer is then
+ * { notModified: true } when the server has nothing newer. full: resolve with { data, etag } instead of data.
+ */
+async function api(path, { method, json, body, headers, signal, etag, full } = {}) {
+  const opts = { method: method || (json !== undefined || body ? 'POST' : 'GET'), headers: { ...headers }, credentials: 'same-origin', signal };
   if (json !== undefined) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(json);
   } else if (body) opts.body = body;
+  // the browser's own cache stays out of it, so a 304 reaches this code
+  if (etag) { opts.headers['If-None-Match'] = etag; opts.cache = 'no-store'; }
   const res = await fetch(path, opts);
+  if (res.status === 304 && etag) return { notModified: true, etag };
   if (res.status === 401 && path !== '/api/admin/login') {
     showLogin();
     throw new Error('Session expirée : veuillez vous reconnecter');
   }
   const data = (res.headers.get('content-type') || '').includes('json') ? await res.json() : null;
   if (!res.ok) throw Object.assign(new Error((data && data.error) || res.statusText), { data });
-  return data;
+  return full ? { data, etag: res.headers.get('ETag') } : data;
 }
 
 const fail = (e) => toast(e.message || String(e), 'bad');
@@ -361,6 +368,149 @@ function ensureTable(name, build) {
   return building[name];
 }
 
+// ----------------------------------------------------------------- loading
+// The lists (Comptages, Contrôle, Inventaire, Articles) load through load():
+// - the last request wins: a new one cancels the one before, and a late answer is ignored;
+// - a list the table does not show yet (first load, other filter from the server) covers the table until it
+//   arrives; a refresh of the list shown keeps it readable, with a thin bar;
+// - while a list loads, the actions that change its rows wait (data-lock buttons, blocked(), cell editing);
+// - a slow load says so, a failed one says the list is not up to date and offers to retry;
+// - the toolbar shows when the list was last checked; a list the server reports unchanged (304) is not redrawn.
+const LOAD_SHOW_MS = 200; // shorter loads show nothing, so nothing flickers
+const LOAD_SLOW_MS = 8000; // then « Connexion lente »
+const LOAD_TIMEOUT_MS = 60000; // then give up, with « Réessayer »
+const VIEWS = {
+  counts: { grid: 'grid-counts', stamp: 'c-fresh' },
+  summary: { grid: 'grid-summary', stamp: 's-fresh' },
+  inventory: { grid: 'grid-inventory', stamp: 'v-fresh', also: ['inv-head'] }, // its figures belong to the inventory loading
+  products: { grid: 'grid-products', stamp: 'p-fresh' },
+};
+const LOADS = {};
+
+function loadState(name) {
+  return (LOADS[name] ||= { name, seq: 0, ctrl: null, cache: null, busy: false, cover: false, shown: false, slow: false, error: null, at: 0, retry: null, timers: [] });
+}
+const isBusy = (name) => !!LOADS[name]?.busy;
+
+/** True, with a message, while a list that an action works on is being reloaded. */
+function blocked(...names) {
+  if (!names.some(isBusy)) return false;
+  toast('Mise à jour de la liste en cours : réessayez dans un instant');
+  return true;
+}
+// buttons marked data-lock="counts" (several names: space-separated) wait for that list
+document.addEventListener('click', (e) => {
+  const b = e.target.closest?.('[data-lock]');
+  if (b && blocked(...b.dataset.lock.split(' '))) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
+
+const hhmm = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+/**
+ * Load url for the view name and draw it with apply(data, { changed }); changed is false when the server reports
+ * that the list already drawn is still current. Resolves true once the view shows the answer, false when a newer
+ * request replaced this one or it failed (quiet: no message, for the auto-refresh).
+ */
+async function load(name, url, apply, { quiet = false } = {}) {
+  const L = loadState(name);
+  L.ctrl?.abort();
+  L.timers.forEach(clearTimeout);
+  const ctrl = (L.ctrl = new AbortController());
+  const seq = ++L.seq;
+  const same = !!L.cache && L.cache.url === url;
+  // a table already covered by a failed load stays covered while it retries
+  Object.assign(L, { busy: true, cover: !same, shown: !same && !!L.error?.cover, slow: false, error: null, retry: () => load(name, url, apply, { quiet }) });
+  paint(L);
+  let timedOut = false;
+  L.timers = [
+    setTimeout(() => { if (seq === L.seq) { L.shown = true; paint(L); } }, LOAD_SHOW_MS),
+    setTimeout(() => { if (seq === L.seq) { L.slow = true; paint(L); } }, LOAD_SLOW_MS),
+    setTimeout(() => { timedOut = true; ctrl.abort(); }, LOAD_TIMEOUT_MS),
+  ];
+  try {
+    let res;
+    try {
+      res = await api(url, { signal: ctrl.signal, etag: same ? L.cache.etag : null, full: true });
+    } catch (e) {
+      if (e.name === 'AbortError') throw new Error(timedOut ? 'Connexion trop lente' : 'Annulé');
+      if (e instanceof TypeError) throw new Error('Serveur injoignable : vérifiez la connexion');
+      throw e;
+    }
+    if (seq !== L.seq) return false;
+    const changed = !res.notModified;
+    await apply(changed ? res.data : L.cache.data, { changed });
+    if (seq !== L.seq) return false;
+    if (changed) L.cache = { url, etag: res.etag, data: res.data };
+    L.at = Date.now();
+    return true;
+  } catch (e) {
+    if (seq !== L.seq) return false; // a newer request replaced it
+    L.error = { cover: L.cover, msg: e.message || String(e) };
+    if (!quiet) toast(`Liste non mise à jour : ${L.error.msg}`, 'bad');
+    return false;
+  } finally {
+    if (seq === L.seq) {
+      L.timers.forEach(clearTimeout);
+      L.ctrl = null;
+      L.busy = false;
+      paint(L);
+    }
+  }
+}
+
+/** Draw the loading state of a view: cover or bar on its table, locked actions, « À jour à … » in its toolbar. */
+function paint(L) {
+  const v = VIEWS[L.name];
+  if (!v) return;
+  const card = $(v.grid)?.closest('.grid-card');
+  const covered = (L.busy && L.cover && L.shown) || !!L.error?.cover;
+  for (const id of v.also || []) $(id)?.classList.toggle('is-stale', covered);
+  if (card) {
+    let veil = card.querySelector(':scope > .veil');
+    if (covered && !veil) {
+      veil = document.createElement('div');
+      veil.className = 'veil';
+      veil.addEventListener('click', (e) => { if (e.target.closest('[data-retry]')) L.retry?.(); });
+      card.appendChild(veil);
+    }
+    if (veil) {
+      veil.hidden = !covered;
+      veil.classList.toggle('first', !L.cache); // nothing loaded yet: hide the empty table entirely
+      if (covered) {
+        veil.innerHTML = L.error
+          ? `<div class="veil-box bad">${icon('alert')}<b>La liste n'a pas pu être chargée</b><span>${esc(L.error.msg)}</span>` +
+            `<button type="button" class="btn small-btn" data-retry>${icon('refresh')}Réessayer</button></div>`
+          : `<div class="veil-box"><i class="spinner"></i><b>${L.slow ? 'Connexion lente, chargement en cours…' : 'Chargement…'}</b></div>`;
+      }
+    }
+    card.classList.toggle('refreshing', L.busy && !L.cover && L.shown);
+  }
+  // shown as locked only after LOAD_SHOW_MS, so a quick refresh does not flash the buttons (the lock holds anyway)
+  document.querySelectorAll(`[data-lock~="${L.name}"]`).forEach((b) => b.classList.toggle('locked', L.busy && L.shown));
+  const st = $(v.stamp);
+  if (!st) return;
+  st.hidden = !(L.busy || L.at || L.error);
+  st.classList.toggle('bad', !!L.error && !L.busy);
+  st.classList.toggle('slow', L.busy && L.slow);
+  if (L.busy && (L.shown || !L.at)) {
+    st.innerHTML = `<i class="spinner"></i>${L.slow ? 'Connexion lente…' : 'Mise à jour…'}`;
+    st.title = 'Chargement de la liste en cours';
+  } else if (L.error) {
+    st.innerHTML = `${icon('alert')}Pas à jour${L.at ? ' · ' + hhmm(L.at) : ''} · Réessayer`;
+    st.title = `${L.error.msg}. Cliquer pour réessayer`;
+  } else if (L.at) {
+    st.innerHTML = `${icon('check')}À jour · ${hhmm(L.at)}`;
+    st.title = `Liste vérifiée à ${new Date(L.at).toLocaleTimeString('fr-FR')}. Cliquer pour actualiser`;
+  }
+}
+
+/** Search text of a row, normalized once and again only when its fields change. */
+function hay(r, parts) {
+  const raw = parts.join(SEP);
+  if (r._hr !== raw) { r._hr = raw; r._h = norm(raw); }
+  return r._h;
+}
+
 // --------------------------------------------------------------- auth/nav
 function showLogin() {
   $('app').hidden = true;
@@ -485,7 +635,8 @@ async function buildCountsTable() {
     layout: 'fitColumns',
     index: 'id',
     placeholder: 'Aucune saisie de comptage pour l\'instant',
-    columnDefaults: { headerFilterPlaceholder: 'Filtrer…' },
+    // no cell edit while the list reloads: the row may be replaced under the editor
+    columnDefaults: { headerFilterPlaceholder: 'Filtrer…', editable: () => !isBusy('counts') },
     movableColumns: true,
     selectableRows: true,
     selectableRowsRangeMode: 'click',
@@ -533,7 +684,7 @@ async function buildCountsTable() {
         formatter: (c) => {
           if (c.getValue()) return `<span class="code">${esc(c.getValue())}</span>`;
           const d = c.getData();
-          return '<span class="code unk">—</span>' + (d.deleted_at ? '' : `<button class="mk-btn" data-mk title="Créer l'article pour ce code-barres">${icon('plus')}Créer</button>`);
+          return '<span class="code unk">—</span>' + (d.deleted_at ? '' : `<button class="mk-btn" data-mk data-lock="counts" title="Créer l'article pour ce code-barres">${icon('plus')}Créer</button>`);
         },
         cellClick: (e, cell) => {
           if (!e.target.closest('[data-mk]')) return;
@@ -658,19 +809,17 @@ function refreshFlags() {
 }
 
 async function loadCounts(quiet) {
-  try {
-    const rows = await api('/api/admin/counts' + ($('c-deleted').checked ? '?deleted=1' : ''));
+  await ensureTable('counts', buildCountsTable);
+  return load('counts', '/api/admin/counts' + ($('c-deleted').checked ? '?deleted=1' : ''), async (rows, { changed }) => {
+    if (!changed) return; // the table already shows this version
     S.counts = computeFlags(rows);
-    await ensureTable('counts', buildCountsTable);
     await tables.counts.replaceData(S.counts);
     markColsButton('counts');
     fillCountFilters();
     applyCountsFilter();
     updateSelection();
     renderSpark();
-  } catch (e) {
-    if (!quiet) fail(e);
-  }
+  }, { quiet });
 }
 
 /** Zone and counter filters, rebuilt from the data while keeping the current choice. */
@@ -907,7 +1056,7 @@ function applyCountsFilter() {
     if (area && (area === 'none' ? r.area_id !== null : areaIds ? !areaIds.has(r.area_id) : String(r.area_id) !== area)) return false;
     if (counter && r.counter !== counter) return false;
     if (q.length) {
-      const h = norm([r.id, r.counter, r.area, r.code, r.designation, r._barcode, r.note].join(SEP));
+      const h = hay(r, [r.id, r.counter, r.area, r.code, r.designation, r._barcode, r.note]);
       for (const test of q) if (!test(h)) return false;
     }
     return true;
@@ -977,6 +1126,7 @@ function openMerge() {
 }
 
 async function deleteSelected() {
+  if (blocked('counts')) return;
   const sel = selected().filter((r) => !r.deleted_at);
   if (!sel.length) return;
   if (!(await ask('Restauration possible via « Supprimés ».', 'Supprimer', `Supprimer ${sel.length} ${pl(sel.length, 'saisie', 'saisies')} ?`))) return;
@@ -1042,7 +1192,7 @@ async function openAdd(code = '') {
 setInterval(() => {
   if (S.tab === 'areas' && S.zoneView === 'board' && !document.hidden) { loadZoneBoard({ quiet: true }); return; }
   if (S.tab === 'areas' && S.zoneView === 'map' && !document.hidden) { zmRefresh(); return; }
-  if (S.tab !== 'counts' || !$('c-auto').checked || S.editing || document.hidden) return;
+  if (S.tab !== 'counts' || !$('c-auto').checked || S.editing || document.hidden || isBusy('counts')) return;
   if (selected().length || document.querySelector('dialog[open]')) return;
   loadCounts(true);
   loadStats();
@@ -1143,59 +1293,71 @@ function moneyCol(title, field, sum) {
   return { title, field, width: 105, hozAlign: 'right', sorter: 'number', formatter: (c) => money(c.getValue()), ...NUM_FILTER, ...(sum ? { bottomCalc: typeof sum === 'function' ? sum : 'sum', bottomCalcFormatter: (c) => `<b>${money(c.getValue())}</b>` } : {}) };
 }
 
+// Comptés / Non comptés / Tous: the product and zone views load every row once and filter here, so switching
+// needs no request and cannot show the rows of the previous choice.
+const sumHasMode = (by) => by === 'product' || by === 'area';
+const sumModeOf = (by) => (sumHasMode(by) ? S.sumMode : 'all');
+
+function updateSummaryCsv() {
+  const by = $('s-by').value;
+  $('s-csv').href = `/api/admin/export.csv?by=${by}&mode=${sumHasMode(by) ? S.sumMode : 'counted'}`;
+}
+
 async function loadSummary() {
   const by = $('s-by').value;
-  const hasMode = by === 'product' || by === 'area';
-  const mode = hasMode ? S.sumMode : 'counted';
-  $('s-mode').hidden = !hasMode;
-  const qs = `by=${by}&mode=${mode}`;
-  $('s-csv').href = `/api/admin/export.csv?${qs}`;
-  try {
-    const rows = await api(`/api/admin/summary?${qs}`);
-    // Keep the column filters when the same view is reloaded.
-    const keep = S.sumPreset || (tables.summary && S.sumBy === by ? tables.summary.getHeaderFilters() : []);
-    S.sumPreset = null;
-    if (tables.summary) tables.summary.destroy();
-    S.sumBy = by;
-    closeColumns();
-    const t = new Tabulator('#grid-summary', {
-      height: '100%',
-      layout: 'fitColumns',
-      data: rows,
-      placeholder: mode === 'uncounted' ? 'Tout a été compté' : 'Rien n\'a encore été compté',
-      columnDefaults: { headerFilterPlaceholder: 'Filtrer…' },
-      columns: withVisibility('summary.' + by, SUMMARY_COLS[by]()),
-      movableColumns: true,
-      columnCalcs: 'both',
-      groupBy: by === 'product_area' ? 'area' : false,
-      groupHeader: (v, count, data) => `${esc(v || '(sans zone)')} <span class="muted">(${count} ${pl(count, 'article', 'articles')})</span><span class="gsum">Σ ${num(data.reduce((s, r) => s + r.qty, 0))}</span>`,
-    });
-    tables.summary = t;
-    watchMoves('summary', t);
-    // A row opens the article's detail panel, or the entries of that zone / counter.
-    t.on('rowClick', (e, row) => {
-      const d = row.getData();
-      if (by === 'product' || by === 'product_area') {
-        if (d.product_id) openInspector(d.product_id);
-        else if (d.code && d.code !== '(inconnu)') openInspector(d.code);
-      } else if (by === 'area') {
-        const a = S.areas.find((x) => x.name === d.area);
-        if (a && d.entries) showCountsFor({ area: a.id });
-      } else if (by === 'counter') showCountsFor({ counter: d.counter });
-    });
-    t.on('dataFiltered', (f, shown) => updateSummaryInfo(shown.length));
-    t.on('tableBuilt', () => {
-      for (const f of keep) t.setHeaderFilterValue(f.field, f.value);
-      applySummaryFilter();
-      markColsButton('summary');
-    });
-  } catch (e) { fail(e); }
+  $('s-mode').hidden = !sumHasMode(by);
+  updateSummaryCsv();
+  return load('summary', `/api/admin/summary?by=${by}&mode=${sumHasMode(by) ? 'all' : 'counted'}`, async (rows, { changed }) => {
+    if (changed || !tables.summary) await drawSummary(by, rows);
+    if (S.sumPreset) {
+      tables.summary.clearHeaderFilter();
+      for (const f of S.sumPreset) tables.summary.setHeaderFilterValue(f.field, f.value);
+      S.sumPreset = null;
+    }
+    applySummaryFilter();
+  });
+}
+
+/** Rows of the view by in the Contrôle table: the same view keeps its table (and column filters), another builds its own. */
+async function drawSummary(by, rows) {
+  if (tables.summary && S.sumBy === by) return tables.summary.replaceData(rows);
+  if (tables.summary) tables.summary.destroy();
+  tables.summary = null;
+  S.sumBy = by;
+  closeColumns();
+  const t = await makeTable('#grid-summary', {
+    height: '100%',
+    layout: 'fitColumns',
+    data: rows,
+    placeholder: () => (sumModeOf(S.sumBy) === 'uncounted' ? 'Tout a été compté' : 'Rien n\'a encore été compté'),
+    columnDefaults: { headerFilterPlaceholder: 'Filtrer…' },
+    columns: withVisibility('summary.' + by, SUMMARY_COLS[by]()),
+    movableColumns: true,
+    columnCalcs: 'both',
+    groupBy: by === 'product_area' ? 'area' : false,
+    groupHeader: (v, count, data) => `${esc(v || '(sans zone)')} <span class="muted">(${count} ${pl(count, 'article', 'articles')})</span><span class="gsum">Σ ${num(data.reduce((s, r) => s + r.qty, 0))}</span>`,
+  });
+  tables.summary = t;
+  watchMoves('summary', t);
+  // A row opens the article's detail panel, or the entries of that zone / counter.
+  t.on('rowClick', (e, row) => {
+    const d = row.getData();
+    if (by === 'product' || by === 'product_area') {
+      if (d.product_id) openInspector(d.product_id);
+      else if (d.code && d.code !== '(inconnu)') openInspector(d.code);
+    } else if (by === 'area') {
+      const a = S.areas.find((x) => x.name === d.area);
+      if (a && d.entries) showCountsFor({ area: a.id });
+    } else if (by === 'counter') showCountsFor({ counter: d.counter });
+  });
+  t.on('dataFiltered', (f, shown) => updateSummaryInfo(shown.length));
+  markColsButton('summary');
 }
 
 function updateSummaryInfo(shown) {
   const t = tables.summary;
   if (!t) return;
-  const total = t.getDataCount();
+  const total = S.sumTotal ?? t.getDataCount(); // rows of the chosen Comptés / Non comptés / Tous
   if (shown === undefined) shown = t.getDataCount('active');
   const what = S.sumBy === 'area' ? ['zone', 'zones'] : S.sumBy === 'counter' ? ['compteur', 'compteurs'] : ['ligne', 'lignes'];
   $('s-info').innerHTML = shown === total ? `${num(total)} ${pl(total, ...what)}` : `<b>${num(shown)}</b> / ${num(total)} ${pl(total, ...what)}`;
@@ -1206,8 +1368,18 @@ function applySummaryFilter() {
   const t = tables.summary;
   if (!t) return;
   const q = searchTests($('s-search').value);
-  if (!q.length) t.clearFilter();
-  else t.setFilter((r) => { const h = norm(Object.values(r).join(SEP)); return q.every((test) => test(h)); });
+  const mode = sumModeOf(S.sumBy);
+  const inMode = (r) => mode === 'all' || (mode === 'counted') === r.entries > 0;
+  S.sumTotal = mode === 'all' ? t.getDataCount() : t.getData().filter(inMode).length;
+  if (mode === 'all' && !q.length) t.clearFilter();
+  else {
+    t.setFilter((r) => {
+      if (!inMode(r)) return false;
+      if (!q.length) return true;
+      const h = hay(r, Object.keys(r).filter((k) => k[0] !== '_').map((k) => r[k]));
+      return q.every((test) => test(h));
+    });
+  }
   updateSummaryInfo();
 }
 
@@ -1343,16 +1515,20 @@ function goFix(what) {
   }
 }
 
+/** The banner of the count in progress. */
+function loadInvStatus() {
+  return load('invstatus', '/api/admin/inventory/status', (c) => { INV.check = c; renderOpenCount(); }, { quiet: true });
+}
+
+/** Banner, list of validated inventories, then the lines of id (default: the one shown, or the latest). */
 async function loadInventory(id) {
-  try {
-    const [check, list] = await Promise.all([api('/api/admin/inventory/check'), api('/api/admin/inventories')]);
-    INV.check = check;
+  loadInvStatus();
+  const ok = await load('invlist', '/api/admin/inventories', (list) => {
     INV.list = list;
-    renderOpenCount();
     const has = list.length > 0;
     $('inv-bar').hidden = $('inv-grid-card').hidden = $('inv-head').hidden = !has;
     $('inv-empty').hidden = has;
-    if (!has) { INV.current = null; return; }
+    if (!has) { INV.current = null; INV.want = null; return; }
     $('v-pick').innerHTML = list
       .map((i) => {
         const day = new Date(i.validated_at).toLocaleDateString('fr-FR');
@@ -1360,15 +1536,15 @@ async function loadInventory(id) {
       })
       .join('');
     const keep = INV.current && list.some((i) => i.id === INV.current.id) ? INV.current.id : list[0].id;
-    const want = id ?? keep;
-    $('v-pick').value = String(want);
-    await showInventory(want);
-  } catch (e) { fail(e); }
+    INV.want = id ?? keep;
+    $('v-pick').value = String(INV.want);
+  });
+  if (ok && INV.want) await showInventory(INV.want);
 }
 
 async function showInventory(id) {
-  try {
-    const { inventory: inv, lines } = await api(`/api/admin/inventories/${id}`);
+  await ensureTable('inventory', buildInventoryTable);
+  return load('inventory', `/api/admin/inventories/${id}`, async ({ inventory: inv, lines }, { changed }) => {
     INV.current = inv;
     $('v-csv').href = `/api/admin/inventories/${inv.id}/export.csv`;
     $('v-xlsx').href = `/api/admin/inventories/${inv.id}/export.xlsx`;
@@ -1382,14 +1558,14 @@ async function showInventory(id) {
       tile('Articles comptés', `${num(inv.counted)} / ${num(inv.products)}`) +
       tile('Non comptés', inv.uncounted === 'zero' ? 'mis à 0' : 'stock gardé') +
       tile('Saisies', num(inv.entries) + (inv.unknown ? ` <span class="muted">(${num(inv.unknown)} ${pl(inv.unknown, 'inconnue', 'inconnues')})</span>` : ''));
-    await ensureTable('inventory', buildInventoryTable);
+    if (!changed) return;
     await tables.inventory.replaceData(lines.map((l) => {
       const zrows = inventoryZoneRows(l);
       return zrows ? { ...l, zrows } : l;
     }));
     markColsButton('inventory');
     applyInventoryFilter();
-  } catch (e) { fail(e); }
+  });
 }
 
 function updateInventoryInfo(shown) {
@@ -1411,7 +1587,7 @@ function applyInventoryFilter() {
     if (f === 'uncounted' && r.counted) return false;
     if (f === 'diff' && !r.diff) return false;
     if (!q.length) return true;
-    const h = norm([r.code, r.designation, r.barcode, r.unit].join(SEP));
+    const h = hay(r, [r.code, r.designation, r.barcode, r.unit]);
     return q.every((test) => test(h));
   });
   updateInventoryInfo();
@@ -1723,13 +1899,14 @@ async function cancelTransfer(t) {
 }
 
 async function loadProducts() {
-  try {
-    S.products = await api('/api/admin/products');
-    await ensureTable('products', buildProductsTable);
-    await tables.products.replaceData(productTreeData(S.products));
+  await ensureTable('products', buildProductsTable);
+  return load('products', '/api/admin/products', async (list, { changed }) => {
+    S.products = list; // also when unchanged: other code may have emptied it to force a reload
+    if (!changed) return;
+    await tables.products.replaceData(productTreeData(list));
     markColsButton('products');
     applyProductsFilter();
-  } catch (e) { fail(e); }
+  });
 }
 
 function updateProductsInfo(shown) {
@@ -1749,7 +1926,8 @@ async function buildProductsTable() {
     layout: 'fitColumns',
     index: 'id',
     placeholder: 'Aucun article : importez un fichier CSV',
-    columnDefaults: { headerFilterPlaceholder: 'Filtrer…' },
+    // no cell edit while the list reloads: the row may be replaced under the editor
+    columnDefaults: { headerFilterPlaceholder: 'Filtrer…', editable: () => !isBusy('products') },
     movableColumns: true,
     editTriggerEvent: 'dblclick',
     rowFormatter: (row) => {
@@ -1787,14 +1965,14 @@ async function buildProductsTable() {
           const busy = c.getRow().getData().entries > 0;
           return `<button type="button" class="st-move"${busy ? ' disabled' : ''} title="${busy ? 'En cours de comptage : transférer après la validation' : 'Transférer vers une autre zone'}">${icon('move')}</button>${num(v)}`;
         },
-        cellClick: (e, cell) => { const b = e.target.closest('.st-move'); if (b && !b.disabled) openTransfer(cell.getRow().getData().id); },
+        cellClick: (e, cell) => { const b = e.target.closest('.st-move'); if (b && !b.disabled && !blocked('products')) openTransfer(cell.getRow().getData().id); },
       },
       {
         title: 'Zones', field: 'zone', width: 190, headerFilter: 'input', cssClass: 'editable',
         headerTooltip: 'Zones où l\'article est rangé (double-clic pour choisir, plusieurs possibles). Mises à jour à la validation de l\'inventaire d\'après les zones de comptage. L\'article apparaît dans ces zones sur le plan 3D.',
         headerFilterFunc: (term, value) => !term || norm(value).includes(norm(term)),
         formatter: (c) => zoneChips(c.getValue()),
-        cellDblClick: (e, cell) => openZonePicker(cell),
+        cellDblClick: (e, cell) => { if (!blocked('products')) openZonePicker(cell); },
       },
       { title: 'Saisies', field: 'entries', width: 108, hozAlign: 'right', sorter: 'number', ...NUM_FILTER },
       {
@@ -1804,11 +1982,12 @@ async function buildProductsTable() {
       },
       {
         title: 'Actif', field: 'active', width: 92, hozAlign: 'center', formatter: (c) => `<span class="${c.getValue() ? 'dot-on' : 'dot-off'}" title="Cliquer pour basculer"></span>`,
-        cellClick: (e, cell) => patchProduct(cell, { active: !cell.getValue() }),
+        cellClick: (e, cell) => { if (!blocked('products')) patchProduct(cell, { active: !cell.getValue() }); },
       },
       {
         title: '', width: 48, headerSort: false, hozAlign: 'center', formatter: () => `<span class="del-btn" title="Supprimer">${icon('trash')}</span>`,
         cellClick: async (e, cell) => {
+          if (blocked('products')) return;
           const p = cell.getRow().getData();
           if (!(await ask(p.entries ? 'Il a des comptages : il sera seulement désactivé.' : p.designation || '', 'Supprimer', `Supprimer ${p.code} ?`))) return;
           try {
@@ -1969,7 +2148,7 @@ function applyProductsFilter() {
     if (status === 'counted' && !(r.entries > 0)) return false;
     if (status === 'uncounted' && r.entries > 0) return false;
     if (!q.length) return true;
-    const h = norm([r.code, r.designation, r.barcode, r.supplier_code, r.extra || ''].join(SEP));
+    const h = hay(r, [r.code, r.designation, r.barcode, r.supplier_code, r.extra || '']);
     return q.every((test) => test(h));
   });
   updateProductsInfo();
@@ -2698,6 +2877,15 @@ function bind() {
     if (e.key === 'Escape' && S.tab === 'areas' && S.zoneView === 'manage' && tables.areas && !document.querySelector('dialog[open]')) tables.areas.deselectRow();
   });
 
+  // « À jour · 14:32 »: a click checks the list again (or retries it)
+  for (const [name, v] of Object.entries(VIEWS)) {
+    $(v.stamp).addEventListener('click', () => {
+      if (isBusy(name)) return;
+      if (name === 'inventory') loadInventory(); // its banner and list too
+      else LOADS[name]?.retry?.();
+    });
+  }
+
   // summary
   $('s-by').addEventListener('change', loadSummary);
   $('s-mode').addEventListener('click', (e) => {
@@ -2705,7 +2893,8 @@ function bind() {
     if (!b) return;
     document.querySelectorAll('#s-mode button').forEach((x) => x.classList.toggle('active', x === b));
     S.sumMode = b.dataset.mode;
-    loadSummary();
+    updateSummaryCsv();
+    applySummaryFilter(); // filtered here: no request
   });
   $('s-reset').addEventListener('click', () => {
     $('s-search').value = '';

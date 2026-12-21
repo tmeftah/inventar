@@ -172,6 +172,7 @@
           <button class="btn ghost small-btn" id="c-reset" hidden title="Effacer tous les filtres"><svg><use href="#i-filter-x"/></svg>Effacer les filtres</button>
           <span class="spacer"></span>
           <span class="pill" id="c-info"></span>
+          <button type="button" class="fresh" id="c-fresh" hidden></button>
           <label class="switch" title="Actualisation automatique toutes les 15 s"><input type="checkbox" id="c-auto" checked><i></i>Live</label>
           <button class="icon-btn" id="c-refresh" title="Actualiser"><svg><use href="#i-refresh"/></svg></button>
           <button class="icon-btn" data-cols="counts" title="Colonnes affichées"><svg><use href="#i-columns"/></svg></button>
@@ -192,9 +193,9 @@
         <!-- Barre de sélection flottante -->
         <div class="selbar" id="selbar" hidden>
           <span id="c-sel"></span>
-          <button class="sb-btn" id="c-merge" disabled title="Regrouper la sélection"><svg><use href="#i-merge"/></svg>Regrouper</button>
-          <button class="sb-btn danger" id="c-delete" disabled title="Supprimer la sélection"><svg><use href="#i-trash"/></svg>Supprimer</button>
-          <button class="sb-btn" id="c-restore" disabled hidden title="Restaurer la sélection"><svg><use href="#i-undo"/></svg>Restaurer</button>
+          <button class="sb-btn" id="c-merge" data-lock="counts" disabled title="Regrouper la sélection"><svg><use href="#i-merge"/></svg>Regrouper</button>
+          <button class="sb-btn danger" id="c-delete" data-lock="counts" disabled title="Supprimer la sélection"><svg><use href="#i-trash"/></svg>Supprimer</button>
+          <button class="sb-btn" id="c-restore" data-lock="counts" disabled hidden title="Restaurer la sélection"><svg><use href="#i-undo"/></svg>Restaurer</button>
           <button class="sb-btn ghost" id="c-clear" title="Désélectionner (Échap)"><svg><use href="#i-x"/></svg></button>
         </div>
       </section>
@@ -223,6 +224,7 @@
           <button class="btn ghost small-btn" id="s-reset" hidden title="Effacer tous les filtres"><svg><use href="#i-filter-x"/></svg>Effacer les filtres</button>
           <span class="spacer"></span>
           <span class="pill" id="s-info"></span>
+          <button type="button" class="fresh" id="s-fresh" hidden></button>
           <button class="icon-btn" id="s-refresh" title="Actualiser"><svg><use href="#i-refresh"/></svg></button>
           <button class="icon-btn" data-cols="summary" title="Colonnes affichées"><svg><use href="#i-columns"/></svg></button>
           <a class="icon-btn" id="s-csv" href="#" title="Exporter la vue en CSV"><svg><use href="#i-download"/></svg></a>
@@ -256,13 +258,14 @@
           <button class="btn ghost small-btn" id="v-reset" hidden title="Effacer tous les filtres"><svg><use href="#i-filter-x"/></svg>Effacer les filtres</button>
           <span class="spacer"></span>
           <span class="pill" id="v-info"></span>
+          <button type="button" class="fresh" id="v-fresh" hidden></button>
           <button class="icon-btn" data-cols="inventory" title="Colonnes affichées"><svg><use href="#i-columns"/></svg></button>
           <a class="icon-btn" id="v-csv" href="#" title="Exporter en CSV"><svg><use href="#i-download"/></svg></a>
           <a class="btn primary" id="v-xlsx" href="#"><svg><use href="#i-sheet"/></svg>Excel</a>
         </div>
         <div class="inv-head" id="inv-head">
           <div class="inv-meta" id="inv-meta"></div>
-          <button class="btn small-btn" id="v-undo" hidden title="Remettre les stocks d'avant et renvoyer les saisies dans Comptages"><svg><use href="#i-undo"/></svg>Annuler la validation</button>
+          <button class="btn small-btn" id="v-undo" data-lock="inventory" hidden title="Remettre les stocks d'avant et renvoyer les saisies dans Comptages"><svg><use href="#i-undo"/></svg>Annuler la validation</button>
         </div>
         <div class="grid-card" id="inv-grid-card"><div id="grid-inventory" class="grid"></div></div>
         <div class="card inv-empty" id="inv-empty" hidden>
@@ -285,6 +288,7 @@
           <button class="btn ghost small-btn" id="p-reset" hidden title="Effacer tous les filtres"><svg><use href="#i-filter-x"/></svg>Effacer les filtres</button>
           <span class="spacer"></span>
           <span class="pill" id="p-info"></span>
+          <button type="button" class="fresh" id="p-fresh" hidden></button>
           <button class="icon-btn" data-cols="products" title="Colonnes affichées"><svg><use href="#i-columns"/></svg></button>
           <button class="icon-btn danger-ico" id="p-wipe" title="Supprimer tous les articles"><svg><use href="#i-trash"/></svg></button>
           <button class="btn" id="p-add"><svg><use href="#i-plus"/></svg>Article</button>

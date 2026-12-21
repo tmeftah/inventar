@@ -236,6 +236,17 @@ Product, scanned barcode, area, counter name, quantity (decimals allowed), note,
 - Scanning uses Chrome's native `BarcodeDetector` (ML Kit on Android). Only phones without it, such as those without Google Play services, load the ~1 MB ZXing WebAssembly fallback. This is served by the app itself, not a CDN, and it decodes a downscaled centre band of each frame.
 - The camera runs at 720p, stops when the app goes to the background, and keeps the screen awake while scanning.
 
+## Admin on a slow connection
+
+The admin's lists (Comptages, Contrôle, Inventaire, Articles) are loaded whole, then filtered and sorted in the browser, so a filter never waits for the network. With 20,000 products the counts list is about 1 MB compressed.
+
+- **Nothing new, nothing sent.** Every list carries the version of the data (ETag: the number of rows written since the server started, plus writes by other processes). When nothing changed, the server answers *304* with no body (a few ms), and the table is not redrawn. Any write changes the version, so a list is never half old: it is either unchanged or sent whole. The Live refresh of Comptages (every 15 s) and coming back to a tab cost almost nothing when nobody counted meanwhile.
+- **Contrôle:** *Comptés / Non comptés / Tous* filter in the browser, from one list of every product or zone: no request.
+- **The last click wins.** A new request cancels the one before, and a late answer is ignored, so the table always matches the buttons.
+- **While a list loads**, a table that does not show it yet (first load, *Supprimés*, another Contrôle view, another inventory) is covered with *Chargement…*. A refresh of the list already shown keeps it readable, with a thin bar at the top. Either way, the actions that change rows wait for the fresh list: editing cells, *Regrouper*, *Supprimer*, *Restaurer*, *Créer* (Comptages), transfers, zones, *Actif* and deleting (Articles), *Annuler la validation*. They say so if clicked.
+- **Slow or lost connection:** after 8 s the list says *Connexion lente*; after 60 s, or when the server cannot be reached, it gives up. A covered table then shows *La liste n'a pas pu être chargée* with *Réessayer*; a table that was only being refreshed stays usable, marked *Pas à jour*.
+- **À jour · 14:32** next to the row count says when the list was last checked against the server; click it to check again.
+
 ## Project layout
 
 ```

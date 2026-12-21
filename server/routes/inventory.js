@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { db, nowIso, backupTo } from '../db.js';
+import { db, nowIso, backupTo, tagged } from '../db.js';
 import { config } from '../config.js';
 import { inventoryWorkbook, inventoryCsv } from '../reports.js';
 import { splitZones, cleanZones, zoneKey } from '../csv.js';
@@ -33,6 +33,17 @@ const q = {
     GROUP BY p.id
     HAVING p.active = 1 OR entries > 0
     ORDER BY p.code`),
+  // the same products as totals, added up for the banner (status)
+  status: db.prepare(`
+    SELECT COUNT(*) AS products, COALESCE(SUM(entries > 0), 0) AS counted, COALESCE(SUM(entries > 0 AND qty < 0), 0) AS negative,
+           COALESCE(SUM(CASE WHEN entries > 0 AND price THEN qty * price END), 0) AS value
+    FROM (SELECT p.price, COUNT(c.id) AS entries, COALESCE(SUM(c.qty), 0) AS qty
+          FROM products p LEFT JOIN counts c ON c.product_id = p.id AND ${OPEN}
+          GROUP BY p.id HAVING p.active = 1 OR entries > 0)`),
+  negative: db.prepare(`
+    SELECT p.id, p.code, p.designation, SUM(c.qty) AS qty
+    FROM products p JOIN counts c ON c.product_id = p.id AND ${OPEN}
+    GROUP BY p.id HAVING qty < 0 ORDER BY p.code LIMIT 20`),
   // Net count of each product in each zone; counted = at least one entry that is not a sale.
   liveZones: db.prepare(`
     SELECT c.product_id AS id, c.area_id, SUM(c.qty) AS qty, MAX(c.qty >= 0) AS counted
@@ -143,6 +154,23 @@ function plan(uncounted) {
 }
 const sameZones = (a, b) => splitZones(a).map(zoneKey).join('|') === splitZones(b).map(zoneKey).join('|');
 
+/** Figures of the count in progress for the Inventaire banner: products, counted, negative, value (as check()). */
+function status() {
+  const open = q.open.get();
+  const t = q.status.get();
+  return {
+    entries: open.entries,
+    unknown: open.unknown,
+    first_at: open.first_at,
+    products: t.products,
+    counted: t.counted,
+    uncounted: t.products - t.counted,
+    negative: t.negative,
+    negative_list: q.negative.all().map((r) => ({ ...r, qty: round(r.qty) })),
+    value: round(t.value, 2),
+  };
+}
+
 /** What validating now would do: shown to the admin before they confirm. */
 function check() {
   const keep = plan('keep');
@@ -222,6 +250,8 @@ function fileName(inv, ext) {
 
 export default function inventoryRoutes(adm) {
   adm.get('/api/admin/inventory/check', async () => check());
+  // the banner of the count in progress: same figures as check() for it, without working out the validation
+  adm.get('/api/admin/inventory/status', async (req, reply) => tagged(req, reply, status));
 
   adm.post('/api/admin/inventory/validate', async (req, reply) => {
     const b = req.body || {};
@@ -294,7 +324,7 @@ export default function inventoryRoutes(adm) {
     return q.list.all().map((i) => ({ ...i, latest: i.id === latest }));
   });
 
-  adm.get('/api/admin/inventories/:id', async (req, reply) => {
+  adm.get('/api/admin/inventories/:id', async (req, reply) => tagged(req, reply, () => {
     const inv = q.byId.get(Number(req.params.id));
     if (!inv) return reply.code(404).send({ error: 'Inventaire introuvable' });
     const lines = q.lines.all(inv.id);
@@ -306,7 +336,7 @@ export default function inventoryRoutes(adm) {
       if (z) l.zones = z;
     }
     return { inventory: { ...inv, latest: inv.id === q.latestId.get().id }, lines };
-  });
+  }));
 
   adm.get('/api/admin/inventories/:id/export.xlsx', async (req, reply) => {
     const inv = q.byId.get(Number(req.params.id));

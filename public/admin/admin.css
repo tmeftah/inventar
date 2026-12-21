@@ -239,6 +239,37 @@ label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-
 /* ---------- grid card ---------- */
 .grid-card { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--sh-1); overflow: hidden; }
 .grid { flex: 1; min-height: 260px; }
+
+/* ---------- loading (load() in admin.js) ---------- */
+.grid-card { position: relative; }
+/* covers the table while it waits for a list it does not show yet: its rows cannot be clicked or edited */
+.veil { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: color-mix(in srgb, var(--card) 72%, transparent); cursor: progress; }
+.veil[hidden] { display: none; }
+.veil.first { background: var(--card); } /* nothing loaded yet: no empty table behind */
+.veil-box { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 340px; padding: 18px 22px; text-align: center; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--sh-2, var(--sh-1)); cursor: default; }
+.veil-box b { font-size: 14px; color: var(--text); }
+.veil-box span { font-size: 12.5px; color: var(--muted); }
+.veil-box svg { width: 22px; height: 22px; }
+.veil-box.bad svg { color: var(--bad); }
+.spinner { display: inline-block; width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+.fresh .spinner { width: 11px; height: 11px; border-width: 2px; }
+/* refresh of the list shown: it stays readable, a thin bar runs along the top */
+.grid-card.refreshing::before { content: ''; position: absolute; top: 0; left: 0; right: 0; z-index: 21; height: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: load-bar 1.1s linear infinite; }
+@keyframes load-bar { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+/* « À jour · 14:32 » next to the row count; a click checks again */
+.fresh { display: inline-flex; align-items: center; gap: 5px; font: inherit; font-size: 12px; font-weight: 600; color: var(--muted); background: none; border: 0; padding: 4px 6px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.fresh[hidden] { display: none; }
+.fresh:hover { background: var(--hover); color: var(--text); }
+.fresh svg { width: 13px; height: 13px; }
+.fresh.slow { color: var(--warn); }
+.fresh.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+/* actions that change rows wait for the fresh list (the click is refused with a message) */
+.locked { opacity: .45; cursor: progress !important; }
+.is-stale { opacity: .45; transition: opacity .15s; }
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation-duration: 2.4s; }
+  .grid-card.refreshing::before { animation: none; background: var(--accent); opacity: .5; }
+}
 .legend { display: flex; align-items: center; gap: 16px; padding: 9px 16px; border-top: 1px solid var(--line-2); font-size: 12px; font-weight: 600; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend .hint { margin-left: auto; font-weight: 500; color: var(--muted); gap: 4px; }
