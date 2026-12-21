@@ -39,12 +39,9 @@ const q = {
     FROM counts c LEFT JOIN products p ON p.id = c.product_id
     WHERE c.area_id IN (SELECT value FROM json_each(?)) AND ${LIVE}
     GROUP BY c.area_id, COALESCE(c.product_id, 'b:' || c.barcode)`),
-  // what the latest validated inventory found there
-  lastIn: db.prepare(`
-    SELECT c.area_id, c.product_id AS id, SUM(c.qty) AS qty FROM counts c
-    WHERE c.area_id IN (SELECT value FROM json_each(?)) AND c.deleted_at IS NULL AND c.product_id IS NOT NULL
-      AND c.inventory_id = (SELECT MAX(id) FROM inventories)
-    GROUP BY c.area_id, c.product_id`),
+  // stock of the products in each zone (from the validated inventories)
+  stockIn: db.prepare(`
+    SELECT area_id, product_id AS id, qty FROM zone_stock WHERE area_id IN (SELECT value FROM json_each(?))`),
   countedElsewhere: db.prepare(`
     SELECT c.product_id AS id, GROUP_CONCAT(DISTINCT a.name) AS areas
     FROM counts c JOIN areas a ON a.id = c.area_id
@@ -184,12 +181,11 @@ export default function mapRoutes(adm) {
       r.counters = [...new Set([...String(r.counters || '').split(','), ...String(c.counters || '').split(',')].filter(Boolean))].join(',');
       if (!r.last_at || c.last_at > r.last_at) r.last_at = c.last_at;
     }
-    for (const l of q.lastIn.all(JSON.stringify(subIds))) {
+    for (const l of q.stockIn.all(JSON.stringify(subIds))) {
       const r = rows.get(l.id);
       if (!r) continue;
-      r.lastBy = r.lastBy || {};
-      r.lastBy[l.area_id] = round(l.qty);
-      r.last_qty = round((r.last_qty || 0) + l.qty);
+      r.stockBy = r.stockBy || {};
+      r.stockBy[l.area_id] = round(l.qty);
     }
     const missing = [...rows.values()].filter((r) => r.planned && !r.entries).map((r) => r.id);
     if (missing.length) {

@@ -1073,6 +1073,8 @@ const SUMMARY_COLS = {
     { title: 'Unité', field: 'unit', width: 92, ...TXT },
     numCol('Compté (net)', 'qty', true),
     soldCol(),
+    { ...numCol('Attendu (zone)', 'stock'), headerTooltip: 'Stock de l\'article dans cette zone, d\'après les inventaires validés (vide quand son stock n\'a pas encore de zone)' },
+    { ...numCol('Écart', 'diff'), formatter: diffFmt },
     priceCol('Prix', 'price'),
     moneyCol('Valeur', 'value', true),
     numCol('Saisies', 'entries', true),
@@ -1210,15 +1212,69 @@ function applySummaryFilter() {
 
 // --------------------------------------------------------------- inventory
 // The count in progress is validated into an inventory: each product's net count becomes its stock.
-const INV = { list: [], current: null, filter: 'all', check: null };
+const INV = { list: [], current: null, filter: 'all', check: null, open: new Set() };
+
+/**
+ * Zones of an inventory line in several zones: stock before and after the validation, net count there, and
+ * « Sans zone » for stock without a zone. null when the product was in fewer than 2 zones.
+ */
+function inventoryZoneRows(l) {
+  const zs = l.zones || [];
+  if (zs.length < 2) return null;
+  const sum = (f) => zs.reduce((t, z) => t + (z[f] || 0), 0);
+  const r4 = (v) => Math.round(v * 10000) / 10000;
+  const rows = [...zs].sort((a, b) => (b.stock || 0) - (a.stock || 0) || (b.prev || 0) - (a.prev || 0) || a.zone.localeCompare(b.zone, 'fr', { numeric: true }));
+  const prev = l.prev_stock === null ? 0 : r4(l.prev_stock - sum('prev'));
+  const now = l.stock === null ? 0 : r4(l.stock - sum('stock'));
+  if (prev || now) rows.push({ zone: '', loose: true, prev: prev || null, stock: now || null, qty: null, entries: 0 });
+  return rows;
+}
+/** Panel under an inventory line: each zone with its stock before, its count, its stock after and its share. */
+function inventoryZonePanel(l) {
+  const el = document.createElement('div');
+  el.className = 'zpanel inv';
+  const n = l.zrows.filter((z) => !z.loose).length;
+  const items = l.zrows.map((z) => {
+    const share = l.stock > 0 && z.stock > 0 ? Math.min(1, z.stock / l.stock) : 0;
+    const tags = [];
+    if (!z.entries && !z.loose) {
+      if (z.stock !== null && z.stock === z.prev) tags.push('<span class="tb-tag mute" title="Pas compté dans cette zone : son stock est gardé">gardé</span>');
+      else if (z.prev !== null && z.stock === null) tags.push('<span class="tb-tag warn" title="Pas compté dans cette zone : son stock est mis à 0">mis à 0</span>');
+    }
+    if (z.loose && z.prev && !z.stock) tags.push('<span class="tb-tag mute" title="Le stock sans zone est remplacé par le comptage">remplacé</span>');
+    const name = z.loose
+      ? `<span class="zp-zone loose" title="Stock sans zone connue (import)">${icon('areas')}<span>Sans zone</span></span>`
+      : `<span class="zp-zone" title="${esc(z.zone)}">${icon('areas')}<span>${zoneLabel(z.zone)}</span></span>`;
+    const n0 = (v, cls = '') => `<span class="zp-num ${cls}">${v === null || v === undefined ? '—' : num(v)}</span>`;
+    return `<div class="zp-item"><span class="zp-name">${name}${tags.join('')}</span>` +
+      n0(z.prev, 'muted') + (z.entries ? n0(z.qty) : '<span class="zp-num muted">—</span>') +
+      `<span class="zp-bar${share ? '' : ' empty'}">${share ? `<i style="width:${share * 100}%"></i>` : ''}</span>` +
+      `<b class="zp-qty${z.stock === null ? ' none' : ''}">${z.stock === null ? '—' : num(z.stock)}</b>` +
+      `<span class="zp-pct">${share ? Math.round(share * 100) + ' %' : ''}</span></div>`;
+  }).join('');
+  el.innerHTML = `<div class="zp-head"><span>${n} zones</span><span title="Stock de la zone avant la validation">Avant</span><span title="Compté net dans la zone">Compté</span><span></span><span>Stock</span><span>Part</span></div><div class="zp-list">${items}</div>`;
+  return el;
+}
 
 function inventoryCols() {
   return [
-    { title: 'Code', field: 'code', width: 130, sorter: 'alphanum', formatter: (c) => `<span class="code">${esc(c.getValue())}</span>`, ...TXT },
+    {
+      title: 'Code', field: 'code', width: 166, sorter: 'alphanum', ...TXT,
+      formatter: (c) => {
+        const d = c.getRow().getData();
+        return zoneToggleCode(c.getValue(), d.zrows ? d.zrows.filter((z) => !z.loose).length : 0, INV.open.has(d.id));
+      },
+      cellClick: (e, cell) => {
+        if (!isZoneToggle(e)) return;
+        const id = cell.getRow().getData().id;
+        if (!INV.open.delete(id)) INV.open.add(id);
+        cell.getRow().reformat();
+      },
+    },
     { title: 'Désignation', field: 'designation', minWidth: 170, ...TXT },
     { title: 'Code-barres', field: 'barcode', width: 140, formatter: (c) => `<span class="code">${esc((c.getValue() || '').replace(/\|/g, ' · '))}</span>`, ...TXT },
     { title: 'Unité', field: 'unit', width: 84, ...TXT },
-    { title: 'Zones', field: 'zone', width: 170, headerTooltip: 'Zones de l\'article après cette validation (où il a été compté)', formatter: (c) => zoneChips(c.getValue()), ...TXT },
+    { title: 'Zones', field: 'zone', width: 170, headerTooltip: 'Zones de l\'article après cette validation (celles qui ont son stock). La flèche à côté du code ouvre le stock par zone.', formatter: (c) => zoneChips(c.getValue()), ...TXT },
     { ...numCol('Stock', 'stock', true), cssClass: 'inv-stock', formatter: (c) => { c.getElement().classList.toggle('neg', c.getValue() < 0); return num(c.getValue()); } },
     priceCol('Prix', 'price'),
     moneyCol('Valeur', 'value', true),
@@ -1239,10 +1295,23 @@ async function buildInventoryTable() {
     columnDefaults: { headerFilterPlaceholder: 'Filtrer…' },
     movableColumns: true,
     columnCalcs: 'both',
-    rowFormatter: (row) => row.getElement().classList.toggle('r-uncounted', !row.getData().counted),
+    rowFormatter: (row) => {
+      const d = row.getData();
+      const el = row.getElement();
+      const open = !!d.zrows && INV.open.has(d.id);
+      el.classList.toggle('r-uncounted', !d.counted);
+      el.classList.toggle('r-open', open);
+      el.querySelector(':scope > .zpanel')?.remove();
+      if (open) el.appendChild(inventoryZonePanel(d));
+    },
     columns: withVisibility('inventory', inventoryCols()),
   });
-  t.on('rowClick', (e, row) => { const d = row.getData(); if (d.product_id) openInspector(d.product_id); });
+  t.on('rowClick', (e, row) => {
+    if (isZoneToggle(e) || e.target.closest('.zpanel')) return;
+    const d = row.getData();
+    if (d.product_id) openInspector(d.product_id);
+  });
+  guardZonePanels(t);
   t.on('dataFiltered', (f, rows) => updateInventoryInfo(rows.length));
   watchMoves('inventory', t);
   return t;
@@ -1313,7 +1382,10 @@ async function showInventory(id) {
       tile('Non comptés', inv.uncounted === 'zero' ? 'mis à 0' : 'stock gardé') +
       tile('Saisies', num(inv.entries) + (inv.unknown ? ` <span class="muted">(${num(inv.unknown)} ${pl(inv.unknown, 'inconnue', 'inconnues')})</span>` : ''));
     await ensureTable('inventory', buildInventoryTable);
-    await tables.inventory.replaceData(lines);
+    await tables.inventory.replaceData(lines.map((l) => {
+      const zrows = inventoryZoneRows(l);
+      return zrows ? { ...l, zrows } : l;
+    }));
     markColsButton('inventory');
     applyInventoryFilter();
   } catch (e) { fail(e); }
@@ -1379,10 +1451,14 @@ async function openValidate() {
     : 'Aucune saisie reçue des téléphones.'));
   $('v-checks').innerHTML = items.join('');
 
-  const unc = c.uncounted > 0;
+  // what was not counted: whole products, or other zones of counted products
+  const unc = c.uncounted > 0 || c.other_zones > 0;
   $('v-unc').hidden = !unc;
-  $('v-unc-title').textContent = `${num(c.uncounted)} ${pl(c.uncounted, 'article non compté', 'articles non comptés')}` +
-    (c.uncounted_with_stock ? ` · ${num(c.uncounted_with_stock)} avec un stock` : '');
+  $('v-unc-title').textContent = [
+    c.uncounted ? `${num(c.uncounted)} ${pl(c.uncounted, 'article non compté', 'articles non comptés')}` +
+      (c.uncounted_with_stock ? ` (${num(c.uncounted_with_stock)} avec un stock)` : '') : '',
+    c.other_zones ? `${num(c.other_zones)} ${pl(c.other_zones, 'article compté a', 'articles comptés ont')} aussi du stock dans des zones non comptées` : '',
+  ].filter(Boolean).join(' · ');
   document.querySelectorAll('[name="v-unc"]').forEach((r) => (r.required = unc));
   const needAck = !!(c.unknown || c.negative);
   $('v-ack-wrap').hidden = !needAck;
@@ -1437,11 +1513,91 @@ async function undoInventory() {
 }
 
 // ---------------------------------------------------------------- products
+/** Zone names → zone, by name then by code (same as areaOfZone, for many lookups). */
+function zoneFinder() {
+  const byKey = new Map(S.areas.map((a) => [zoneKey(a.name), a]));
+  for (const a of S.areas) if (a.code && !byKey.has(zoneKey(a.code))) byKey.set(zoneKey(a.code), a);
+  return (z) => byKey.get(zoneKey(z)) || null;
+}
+/**
+ * Child rows of a product found in several zones (product list tree): one per zone where it is kept (Zones),
+ * holds stock or is being counted, with its stock there; plus « (sans zone) » for stock without a zone.
+ * null when the product is in fewer than 2 zones.
+ */
+function productZoneRows(p, find = zoneFinder()) {
+  const m = new Map();
+  const add = (name) => {
+    const k = zoneKey(name);
+    if (!m.has(k)) m.set(k, { name, stock: null, entries: 0, qty: null, listed: false, sort: 0 });
+    return m.get(k);
+  };
+  for (const z of splitZones(p.zone)) add(find(z)?.name || z).listed = true;
+  for (const z of p.zones || []) Object.assign(add(z.area), { stock: z.stock, entries: z.entries, qty: z.entries ? z.qty : null, sort: z.sort });
+  if (m.size < 2) return null;
+  const placed = [...m.values()].reduce((t, r) => t + (r.stock || 0), 0);
+  const loose = p.stock === null || p.stock === undefined ? 0 : Math.round((p.stock - placed) * 10000) / 10000;
+  const rows = [...m.values()].sort((a, b) => (b.stock || 0) - (a.stock || 0) || a.name.localeCompare(b.name, 'fr', { numeric: true }));
+  if (loose) rows.push({ name: '', stock: loose, entries: 0, qty: null, listed: false, loose: true });
+  return rows.map((r) => ({ zone: r.name, stock: r.stock, entries: r.entries, qty: r.qty, listed: r.listed, loose: !!r.loose }));
+}
+/** Data of the product list: products in several zones get their zones (zrows), shown in a panel under the row. */
+function productTreeData(list) {
+  const find = zoneFinder();
+  return list.map((p) => {
+    const zrows = productZoneRows(p, find);
+    return zrows ? { ...p, zrows } : p;
+  });
+}
+/** Code cell of a row that may open a zone panel: arrow + code + zone count, or a spacer so codes stay aligned. */
+function zoneToggleCode(code, n, open) {
+  const c = `<span class="code">${esc(code ?? '')}</span>`;
+  if (!n) return `<span class="tb-pad"></span>${c}`;
+  return `<button type="button" class="tb-tog${open ? ' open' : ''}" title="${open ? 'Replier' : 'Voir le stock par zone'}" aria-expanded="${open}">${icon('chev')}</button>${c}` +
+    `<span class="tb-count" title="Dans ${n} zones : cliquer pour le stock par zone">${icon('areas')}${n}</span>`;
+}
+const isZoneToggle = (e) => !!e.target.closest('.tb-tog, .tb-count');
+/** In a table with zone panels: a double-click on the toggle or in a panel does not edit, a click there is not a row click. */
+function guardZonePanels(t) {
+  t.element.addEventListener('dblclick', (e) => { if (e.target.closest('.tb-tog, .tb-count, .zpanel')) e.stopPropagation(); }, true);
+}
+// Products whose zone panel is open (kept across reloads of the list).
+const PROD_OPEN = new Set();
+function toggleProductZones(row) {
+  const id = row.getData().id;
+  if (!PROD_OPEN.delete(id)) PROD_OPEN.add(id);
+  row.reformat();
+}
+/**
+ * Panel under a product row: its zones as a small tree, with the stock in each zone, its share of the
+ * product's stock and the count in progress there. It belongs to the row, not to a column, so moving or
+ * hiding columns never moves it; it stays at the left when the table scrolls sideways.
+ */
+function zonePanel(p) {
+  const el = document.createElement('div');
+  el.className = 'zpanel';
+  const n = p.zrows.filter((z) => !z.loose).length;
+  const items = p.zrows.map((z) => {
+    const share = p.stock > 0 && z.stock > 0 ? Math.min(1, z.stock / p.stock) : 0;
+    const tags = [];
+    if (z.entries) tags.push(`<span class="tb-tag live" title="${num(z.entries)} ${pl(z.entries, 'saisie', 'saisies')} dans le comptage en cours">en cours · ${num(z.qty)}</span>`);
+    if (!z.listed && !z.loose && p.zone) tags.push('<span class="tb-tag warn" title="Pas dans les zones de l\'article (colonne Zones)">hors liste</span>');
+    const name = z.loose
+      ? `<span class="zp-zone loose" title="Stock venu de l'import, sans zone connue : remplacé par le comptage">${icon('areas')}<span>Sans zone</span></span>`
+      : `<span class="zp-zone" title="${esc(z.zone)}">${icon('areas')}<span>${zoneLabel(z.zone)}</span></span>`;
+    return `<div class="zp-item"><span class="zp-name">${name}${tags.join('')}</span>` +
+      `<span class="zp-bar${share ? '' : ' empty'}">${share ? `<i style="width:${share * 100}%"></i>` : ''}</span>` +
+      `<b class="zp-qty${z.stock === null ? ' none' : ''}">${z.stock === null ? '—' : num(z.stock)}</b>` +
+      `<span class="zp-pct">${share ? Math.round(share * 100) + ' %' : ''}</span></div>`;
+  }).join('');
+  el.innerHTML = `<div class="zp-head"><span>${n} zones</span><span></span><span>Stock</span><span>Part</span></div><div class="zp-list">${items}</div>`;
+  return el;
+}
+
 async function loadProducts() {
   try {
     S.products = await api('/api/admin/products');
     await ensureTable('products', buildProductsTable);
-    await tables.products.replaceData(S.products);
+    await tables.products.replaceData(productTreeData(S.products));
     markColsButton('products');
     applyProductsFilter();
   } catch (e) { fail(e); }
@@ -1467,15 +1623,31 @@ async function buildProductsTable() {
     columnDefaults: { headerFilterPlaceholder: 'Filtrer…' },
     movableColumns: true,
     editTriggerEvent: 'dblclick',
-    rowFormatter: (row) => row.getElement().classList.toggle('r-deleted', !row.getData().active),
+    rowFormatter: (row) => {
+      const d = row.getData();
+      const el = row.getElement();
+      const open = !!d.zrows && PROD_OPEN.has(d.id);
+      el.classList.toggle('r-deleted', !d.active);
+      el.classList.toggle('r-open', open);
+      el.querySelector(':scope > .zpanel')?.remove();
+      if (open) el.appendChild(zonePanel(d));
+    },
     columns: withVisibility('products', [
       { title: '', width: 44, headerSort: false, hozAlign: 'center', formatter: () => `<span class="open-btn" title="Détail de l'article">${icon('open')}</span>`, cellClick: (e, cell) => openInspector(cell.getRow().getData().id) },
-      { title: 'Code', field: 'code', width: 140, sorter: 'alphanum', editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => `<span class="code">${esc(c.getValue())}</span>` },
+      {
+        title: 'Code', field: 'code', width: 176, sorter: 'alphanum', editor: 'input', headerFilter: 'input', cssClass: 'editable',
+        formatter: (c) => {
+          const d = c.getRow().getData();
+          return zoneToggleCode(c.getValue(), d.zrows ? d.zrows.filter((z) => !z.loose).length : 0, PROD_OPEN.has(d.id));
+        },
+        cellClick: (e, cell) => { if (isZoneToggle(e)) toggleProductZones(cell.getRow()); },
+      },
       { title: 'Désignation', field: 'designation', minWidth: 220, editor: 'input', headerFilter: 'input', cssClass: 'editable' },
       { title: 'Code(s)-barres', field: 'barcode', width: 180, editor: 'input', headerFilter: 'input', cssClass: 'editable', formatter: (c) => `<span class="code">${esc((c.getValue() || '').replace(/\|/g, ' · '))}</span>` },
       { title: 'Prix', field: 'price', width: 100, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => price3(c.getValue()), ...NUM_FILTER },
       { title: 'Unité', field: 'unit', width: 92, editor: 'input', cssClass: 'editable', headerFilter: 'input' },
-      { title: 'Stock', field: 'stock', width: 110, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => num(c.getValue()), ...NUM_FILTER },
+      // read-only: the stock only changes by validating a count (Inventaire)
+      { title: 'Stock', field: 'stock', width: 110, hozAlign: 'right', sorter: 'number', headerTooltip: 'Change seulement par la validation d\'un comptage (Inventaire)', formatter: (c) => num(c.getValue()), ...NUM_FILTER },
       {
         title: 'Zones', field: 'zone', width: 190, headerFilter: 'input', cssClass: 'editable',
         headerTooltip: 'Zones où l\'article est rangé (double-clic pour choisir, plusieurs possibles). Mises à jour à la validation de l\'inventaire d\'après les zones de comptage. L\'article apparaît dans ces zones sur le plan 3D.',
@@ -1510,6 +1682,7 @@ async function buildProductsTable() {
   });
   t.on('cellEdited', (cell) => patchProduct(cell, { [cell.getField()]: cell.getValue() }));
   t.on('dataFiltered', (f, rows) => updateProductsInfo(rows.length));
+  guardZonePanels(t);
   watchMoves('products', t);
   return t;
 }
@@ -1629,8 +1802,12 @@ function bindZonePicker() {
 async function patchProduct(cell, body) {
   const row = cell.getRow();
   try {
-    const p = await api(`/api/admin/products/${row.getData().id}`, { method: 'PATCH', json: body });
-    row.update({ ...p, entries: row.getData().entries });
+    const d = row.getData();
+    const p = await api(`/api/admin/products/${d.id}`, { method: 'PATCH', json: body });
+    // its zone rows follow a change of its zones
+    const next = { ...p, entries: d.entries, zones: d.zones };
+    row.update('zone' in body ? { ...next, zrows: productZoneRows(next) || undefined } : next);
+    if ('zone' in body) row.reformat(); // its zone panel follows
     row.reformat();
     if ('zone' in body && typeof ZM !== 'undefined') ZM.loaded = false;
     toast(p.linked ? `Enregistré · ${p.linked} ${pl(p.linked, 'saisie inconnue reliée', 'saisies inconnues reliées')}` : 'Enregistré', 'good');
@@ -1753,7 +1930,7 @@ function openProductDialog(pre = {}) {
       $('n-err').textContent = '';
       try {
         created = await api('/api/admin/products', {
-          json: { code: $('n-code').value, designation: $('n-designation').value, barcode: $('n-barcode').value, price: $('n-price').value, unit: $('n-unit').value, stock: $('n-stock').value, zone: $('n-zone').value },
+          json: { code: $('n-code').value, designation: $('n-designation').value, barcode: $('n-barcode').value, price: $('n-price').value, unit: $('n-unit').value, zone: $('n-zone').value },
         });
         d.close('ok');
       } catch (err) { $('n-err').textContent = err.message; }
@@ -2111,8 +2288,18 @@ async function openInspector(ref) {
     z.n++;
     byZone.set(r.area || '(sans zone)', z);
   }
-  const zmax = Math.max(1, ...[...byZone.values()].map((z) => Math.abs(z.qty)));
   const counters = new Set(rows.map((r) => r.counter));
+  // stock per zone (validated inventories), next to what is counted there now
+  let st = null;
+  try { st = await api(`/api/admin/products/${p.id}/stock`); } catch { /* the panel opens without it */ }
+  if (S.insp !== p) return; // another product was opened meanwhile
+  const zoneRows = new Map([...byZone].map(([z, v]) => [z, { qty: v.qty, n: v.n, stock: null }]));
+  const zrow = (z) => zoneRows.get(z) || zoneRows.set(z, { qty: null, n: 0, stock: null }).get(z);
+  for (const z of st?.zones || []) zrow(z.area).stock = z.qty;
+  if (st?.loose) zrow('(sans zone)').stock = st.loose;
+  const showStock = !!(st && (st.zones.length || st.loose));
+  const zmax = Math.max(1, ...[...zoneRows.values()].map((z) => Math.max(Math.abs(z.qty || 0), Math.abs(z.stock || 0))));
+  const zsize = (v) => Math.max(Math.abs(v.qty || 0), Math.abs(v.stock || 0));
 
   $('dr-body').innerHTML =
     `<div class="dr-stats">` +
@@ -2124,9 +2311,16 @@ async function openInspector(ref) {
       `<div class="dr-stat"><b>${byZone.size}</b><small>${pl(byZone.size, 'zone', 'zones')}</small></div>` +
       `<div class="dr-stat"><b>${counters.size}</b><small>${pl(counters.size, 'compteur', 'compteurs')}</small></div>` +
     `</div>` +
-    (byZone.size
-      ? `<div class="dr-sec"><h4>Par zone</h4>${[...byZone].sort((a, b) => b[1].qty - a[1].qty).map(([z, v]) =>
-          `<div class="zbar"><span title="${esc(z)}">${esc(z)}</span><div class="track"><i class="${v.qty < 0 ? 'neg' : ''}" style="width:${(Math.abs(v.qty) / zmax) * 100}%"></i></div><b>${num(v.qty)}</b></div>`).join('')}</div>`
+    (zoneRows.size
+      ? `<div class="dr-sec"><h4>Par zone</h4>` +
+        (showStock ? `<div class="zbar stock head"><span></span><span></span><small>Compté</small><small title="Stock de l'article dans la zone, d'après les inventaires validés. « (sans zone) » : stock venu de l'import ou saisi dans Articles, sans zone connue.">Stock zone</small></div>` : '') +
+        [...zoneRows].sort((a, b) => zsize(b[1]) - zsize(a[1])).map(([z, v]) =>
+          `<div class="zbar${showStock ? ' stock' : ''}"><span title="${esc(z)}">${esc(z)}</span>` +
+          `<div class="track"><i class="${v.qty < 0 ? 'neg' : ''}" style="width:${(Math.abs(v.qty || 0) / zmax) * 100}%"></i>` +
+          (showStock && v.stock ? `<em title="Stock zone ${num(v.stock)}" style="left:${Math.min(100, (Math.max(0, v.stock) / zmax) * 100)}%"></em>` : '') + `</div>` +
+          `<b>${v.n ? num(v.qty) : '<small class="muted">—</small>'}</b>` +
+          (showStock ? `<b class="muted">${v.stock === null ? '' : num(v.stock)}</b>` : '') + `</div>`).join('') +
+        `</div>`
       : '') +
     `<div class="dr-sec"><h4>Historique</h4>` +
     (rows.length

@@ -4,12 +4,17 @@ import { config } from '../config.js';
 import { inventoryWorkbook, inventoryCsv } from '../reports.js';
 import { splitZones, cleanZones, zoneKey } from '../csv.js';
 
-// Validating the count turns it into the current inventory:
-// - every product's net count (counted − sold) becomes its stock (products.stock);
+// Validating the count turns it into the current inventory. Stock is kept per zone (zone_stock, by exact
+// zone name: "A" and "A / Regal 20" are two zones); products.stock is the product's total.
+// - in each zone where a product was counted, its zone stock becomes the net count there (counted − sold);
+//   a zone with only sales (negative entries) keeps its stock minus what was sold;
+// - its other zones keep their stock ("keep", partial inventory) or go to 0 ("zero", full inventory);
+//   stock without a zone (from the import or typed in Products) is replaced by the count;
 // - products without a count are set to 0 or keep their stock, as the admin chooses;
-// - a snapshot of every line is kept in inventory_lines, so the inventory never changes afterwards;
-// - each counted product's zones (products.zone) become the zones it was counted in, largest quantity first,
-//   so the zone map shows it there afterwards (a product counted without a zone keeps its zones);
+// - a snapshot of every line is kept in inventory_lines, and of every zone stock before and after in
+//   inventory_zone_lines, so the inventory never changes afterwards;
+// - each counted product's zones (products.zone) become the zones that hold its stock, largest first,
+//   so the zone map shows it there afterwards (a product with no stock in any zone keeps its zones);
 // - the validated counts are tagged with the inventory and leave the count in progress.
 // The latest validation can be undone: stocks and zones go back to their old values and the counts come back.
 
@@ -26,14 +31,24 @@ const q = {
     GROUP BY p.id
     HAVING p.active = 1 OR entries > 0
     ORDER BY p.code`),
-  // Zones where each product was counted (net quantity above 0), largest first.
-  countedZones: db.prepare(`
-    SELECT c.product_id AS id, a.name
-    FROM counts c JOIN areas a ON a.id = c.area_id
+  // Net count of each product in each zone; counted = at least one entry that is not a sale.
+  liveZones: db.prepare(`
+    SELECT c.product_id AS id, c.area_id, SUM(c.qty) AS qty, MAX(c.qty >= 0) AS counted
+    FROM counts c
     WHERE ${OPEN} AND c.product_id IS NOT NULL
-    GROUP BY c.product_id, c.area_id
-    HAVING SUM(c.qty) > 0
-    ORDER BY c.product_id, SUM(c.qty) DESC, a.sort, a.name`),
+    GROUP BY c.product_id, c.area_id`),
+  zoneStock: db.prepare('SELECT product_id AS id, area_id, qty FROM zone_stock'),
+  areas: db.prepare('SELECT id, name, sort FROM areas'),
+  putZoneStock: db.prepare(`
+    INSERT INTO zone_stock (product_id, area_id, qty) VALUES (?, ?, ?)
+    ON CONFLICT(product_id, area_id) DO UPDATE SET qty = excluded.qty`),
+  dropZoneStock: db.prepare('DELETE FROM zone_stock WHERE product_id = ? AND area_id = ?'),
+  insertZoneLine: db.prepare(`
+    INSERT INTO inventory_zone_lines (inventory_id, product_id, area_id, prev_qty, qty) VALUES (?, ?, ?, ?, ?)`),
+  zoneLines: db.prepare(`
+    SELECT zl.product_id, zl.area_id, zl.prev_qty FROM inventory_zone_lines zl
+    JOIN products p ON p.id = zl.product_id JOIN areas a ON a.id = zl.area_id
+    WHERE zl.inventory_id = ?`),
   open: db.prepare(`
     SELECT COUNT(*) AS entries,
            COALESCE(SUM(product_id IS NULL), 0) AS unknown,
@@ -65,30 +80,82 @@ const q = {
     UPDATE products SET zone = (SELECT l.prev_zone FROM inventory_lines l WHERE l.inventory_id = @id AND l.product_id = products.id)
     WHERE EXISTS (SELECT 1 FROM inventory_lines l WHERE l.inventory_id = @id AND l.product_id = products.id
                     AND l.prev_zone IS NOT NULL AND l.zone = products.zone)`), // zones changed by hand since are kept
+  // stock per zone of the lines of an inventory: from its zone snapshot, and what was counted in each zone
+  invZones: db.prepare(`
+    SELECT zl.product_id AS id, a.name, a.sort, zl.prev_qty AS prev, zl.qty AS stock FROM inventory_zone_lines zl
+    JOIN areas a ON a.id = zl.area_id WHERE zl.inventory_id = ?`),
+  invCounted: db.prepare(`
+    SELECT c.product_id AS id, a.name, a.sort, SUM(c.qty) AS qty, COUNT(*) AS entries FROM counts c
+    JOIN areas a ON a.id = c.area_id
+    WHERE c.inventory_id = ? AND c.deleted_at IS NULL AND c.product_id IS NOT NULL
+    GROUP BY c.product_id, c.area_id`),
   untagCounts: db.prepare('UPDATE counts SET inventory_id = NULL WHERE inventory_id = ?'),
   liveIn: db.prepare('SELECT COUNT(*) AS n FROM counts WHERE inventory_id = ? AND deleted_at IS NULL'),
   deleteInventory: db.prepare('DELETE FROM inventories WHERE id = ?'),
 };
 
-/** Product id → its zones after validation ("A|B"), for the products counted in at least one zone. */
-function newZones() {
+const byProduct = (rows) => {
   const m = new Map();
-  for (const r of q.countedZones.all()) m.set(r.id, m.has(r.id) ? `${m.get(r.id)}|${r.name}` : r.name);
-  for (const [id, z] of m) m.set(id, cleanZones(z));
+  for (const r of rows) {
+    if (!m.has(r.id)) m.set(r.id, []);
+    m.get(r.id).push(r);
+  }
   return m;
+};
+
+/**
+ * What validating with this choice for what was not counted ('zero' or 'keep') does to each product:
+ * { r: product totals, before / zones: Map area id → zone stock, stock: new total, zone: new zones text or null }.
+ */
+function plan(uncounted) {
+  const live = byProduct(q.liveZones.all());
+  const prev = byProduct(q.zoneStock.all());
+  const areas = new Map(q.areas.all().map((a) => [a.id, a]));
+  const out = [];
+  for (const r of q.totals.all()) {
+    const before = new Map((prev.get(r.id) || []).map((z) => [z.area_id, z.qty]));
+    if (r.entries === 0) {
+      if (uncounted === 'zero') out.push({ r, before, zones: new Map(), stock: 0, zone: null });
+      else out.push({ r, before, zones: before, stock: r.stock, zone: null });
+      continue;
+    }
+    const zones = uncounted === 'keep' ? new Map(before) : new Map();
+    let loose = 0; // counted without a zone
+    for (const g of live.get(r.id) || []) {
+      if (g.area_id === null) loose += g.qty;
+      else if (g.counted) zones.set(g.area_id, g.qty);
+      else zones.set(g.area_id, (zones.get(g.area_id) || 0) + g.qty); // only sales there
+    }
+    for (const [a, v] of zones) {
+      const n = round(v);
+      if (n) zones.set(a, n);
+      else zones.delete(a);
+    }
+    const stock = round([...zones.values()].reduce((s, v) => s + v, 0) + loose);
+    // the zones holding stock, largest first
+    const held = [...zones].filter(([a, v]) => v > 0 && areas.has(a)).map(([a, v]) => ({ ...areas.get(a), v }));
+    held.sort((x, y) => y.v - x.v || x.sort - y.sort || x.name.localeCompare(y.name));
+    out.push({ r, before, zones, stock, zone: held.length ? cleanZones(held.map((a) => a.name).join('|')) : null });
+  }
+  return out;
 }
 const sameZones = (a, b) => splitZones(a).map(zoneKey).join('|') === splitZones(b).map(zoneKey).join('|');
 
 /** What validating now would do: shown to the admin before they confirm. */
 function check() {
-  const rows = q.totals.all();
-  const zones = newZones();
+  const keep = plan('keep');
+  const rows = keep.map((p) => p.r);
   const open = q.open.get();
-  const counted = rows.filter((r) => r.entries > 0);
+  const counted = keep.filter((p) => p.r.entries > 0);
   const uncounted = rows.filter((r) => r.entries === 0);
   const negative = counted
-    .filter((r) => r.qty < 0)
-    .map((r) => ({ id: r.id, code: r.code, designation: r.designation, qty: round(r.qty) }));
+    .filter((p) => p.r.qty < 0)
+    .map(({ r }) => ({ id: r.id, code: r.code, designation: r.designation, qty: round(r.qty) }));
+  const live = new Map();
+  for (const g of q.liveZones.all()) if (g.area_id !== null) live.set(`${g.id}:${g.area_id}`, true);
+  // counted products that still have stock in zones not counted this time: kept, or set to 0
+  const otherZones = counted.filter((p) => [...p.before].some(([a, v]) => v && !live.has(`${p.r.id}:${a}`)));
+  const zoned = counted.filter((p) => p.zone);
   return {
     entries: open.entries,
     unknown: open.unknown,
@@ -101,13 +168,39 @@ function check() {
     uncounted: uncounted.length,
     // Products whose stock changes if "set to 0" is chosen.
     uncounted_with_stock: uncounted.filter((r) => r.stock !== null && r.stock !== 0).length,
+    other_zones: otherZones.length,
     negative: negative.length,
     negative_list: negative.slice(0, 20),
-    value: round(counted.reduce((s, r) => s + (r.price ? r.qty * r.price : 0), 0), 2),
+    value: round(counted.reduce((s, p) => s + (p.r.price ? p.r.qty * p.r.price : 0), 0), 2),
     // products that get their zones from the count, and how many of them change zone
-    zoned: zones.size,
-    zone_changes: rows.filter((r) => zones.has(r.id) && !sameZones(r.zone, zones.get(r.id))).length,
+    zoned: zoned.length,
+    zone_changes: zoned.filter((p) => !sameZones(p.r.zone, p.zone)).length,
   };
+}
+
+/**
+ * Product id → its zones in an inventory: [{ zone, prev, stock, qty, entries }] (stock before and after the
+ * validation, net count there). Inventories validated before stock was kept per zone have no zone snapshot:
+ * their zones are where the product was counted, with that count as stock.
+ */
+function lineZones(id) {
+  const out = new Map();
+  const get = (pid, name, sort) => {
+    if (!out.has(pid)) out.set(pid, new Map());
+    const m = out.get(pid);
+    if (!m.has(name)) m.set(name, { zone: name, sort, prev: null, stock: null, qty: null, entries: 0, snap: false });
+    return m.get(name);
+  };
+  for (const z of q.invZones.all(id)) Object.assign(get(z.id, z.name, z.sort), { prev: z.prev, stock: z.stock, snap: true });
+  for (const c of q.invCounted.all(id)) {
+    const z = get(c.id, c.name, c.sort);
+    z.qty = round(c.qty);
+    z.entries = c.entries;
+    if (!z.snap) z.stock = round(c.qty) || null;
+  }
+  const res = new Map();
+  for (const [pid, m] of out) res.set(pid, [...m.values()].map(({ snap, ...z }) => z));
+  return res;
 }
 
 const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
@@ -142,11 +235,9 @@ export default function inventoryRoutes(adm) {
       const open = q.open.get();
       const inv = q.insertInventory.run({ name, validated_at: now, uncounted, backup: path.basename(file) }).lastInsertRowid;
       const tot = { products: 0, counted: 0, qty: 0, value: 0 };
-      const zones = newZones();
-      for (const r of q.totals.all()) {
+      for (const { r, before, zones, stock, zone } of plan(uncounted)) {
         const isCounted = r.entries > 0;
         const qty = isCounted ? round(r.qty) : null;
-        const stock = isCounted ? qty : uncounted === 'zero' ? 0 : r.stock;
         q.insertLine.run({
           inventory_id: inv,
           product_id: r.id,
@@ -162,10 +253,18 @@ export default function inventoryRoutes(adm) {
           prev_stock: r.stock,
           stock,
           prev_zone: r.zone,
-          zone: zones.get(r.id) ?? r.zone,
+          zone: zone ?? r.zone,
         });
         if (stock !== r.stock) q.setStock.run(stock, now, r.id);
-        if (zones.has(r.id) && zones.get(r.id) !== r.zone) q.setZone.run(zones.get(r.id), now, r.id);
+        if (zone && zone !== r.zone) q.setZone.run(zone, now, r.id);
+        for (const a of new Set([...before.keys(), ...zones.keys()])) {
+          const was = before.get(a) ?? null;
+          const is = zones.get(a) ?? null;
+          q.insertZoneLine.run(inv, r.id, a, was, is); // unchanged zones too: the inventory shows its stock per zone
+          if (was === is) continue;
+          if (is === null) q.dropZoneStock.run(r.id, a);
+          else q.putZoneStock.run(r.id, a, is);
+        }
         tot.products++;
         if (isCounted) tot.counted++;
         if (stock !== null) {
@@ -197,9 +296,12 @@ export default function inventoryRoutes(adm) {
     const inv = q.byId.get(Number(req.params.id));
     if (!inv) return reply.code(404).send({ error: 'Inventaire introuvable' });
     const lines = q.lines.all(inv.id);
+    const zones = lineZones(inv.id);
     for (const l of lines) {
       l.diff = round(l.diff);
       l.value = round(l.value, 2);
+      const z = zones.get(l.product_id);
+      if (z) l.zones = z;
     }
     return { inventory: { ...inv, latest: inv.id === q.latestId.get().id }, lines };
   });
@@ -228,6 +330,10 @@ export default function inventoryRoutes(adm) {
     const file = backupTo(path.join(config.backupDir, `before-undo-${stamp()}.db`));
     const res = db.transaction(() => {
       const restored = q.restoreStock.run({ id: inv.id, now: nowIso() }).changes;
+      for (const l of q.zoneLines.all(inv.id)) {
+        if (l.prev_qty === null) q.dropZoneStock.run(l.product_id, l.area_id);
+        else q.putZoneStock.run(l.product_id, l.area_id, l.prev_qty);
+      }
       q.restoreZone.run({ id: inv.id });
       const counts = q.liveIn.get(inv.id).n; // deleted entries come back too, but are not counted here
       q.untagCounts.run(inv.id);

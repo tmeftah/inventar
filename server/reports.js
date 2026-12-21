@@ -28,10 +28,14 @@ const sql = {
     SELECT a.name AS area, COALESCE(p.code, '(inconnu)') AS code,
            COALESCE(p.designation, 'Code-barres inconnu') AS designation,
            COALESCE(p.barcode, c.barcode) AS barcode, p.unit, p.price,
-           SUM(c.qty) AS qty, -SUM(MIN(c.qty, 0)) AS sold, COUNT(c.id) AS entries, GROUP_CONCAT(DISTINCT c.counter) AS counters
+           SUM(c.qty) AS qty, -SUM(MIN(c.qty, 0)) AS sold, COUNT(c.id) AS entries, GROUP_CONCAT(DISTINCT c.counter) AS counters,
+           -- expected in this zone; unknown when none of the product's stock has a zone
+           CASE WHEN c.area_id IS NOT NULL AND EXISTS (SELECT 1 FROM zone_stock z2 WHERE z2.product_id = c.product_id)
+                THEN COALESCE(z.qty, 0) END AS stock
     FROM counts c
-    LEFT JOIN products p ON p.id = c.product_id
-    LEFT JOIN areas a    ON a.id = c.area_id
+    LEFT JOIN products p   ON p.id = c.product_id
+    LEFT JOIN areas a      ON a.id = c.area_id
+    LEFT JOIN zone_stock z ON z.product_id = c.product_id AND z.area_id = c.area_id
     WHERE ${LIVE}
     GROUP BY c.area_id, COALESCE(c.product_id, 'b:' || c.barcode)
     ORDER BY a.sort, a.name COLLATE NOCASE, 2`,
@@ -150,8 +154,8 @@ const COLUMNS = {
   ],
   product_area: [
     ['area', 'Zone', 20], ['code', 'Code', 16], ['designation', 'Désignation', 40], ['barcode', 'Code-barres', 18],
-    ['unit', 'Unité', 8], ['qty', 'Compté (net)', 11], ['sold', 'Ventes', 9], ['price', 'Prix', 10], ['value', 'Valeur', 12],
-    ['entries', 'Saisies', 9], ['counters', 'Compteurs', 25],
+    ['unit', 'Unité', 8], ['qty', 'Compté (net)', 11], ['sold', 'Ventes', 9], ['stock', 'Attendu (zone)', 11], ['diff', 'Écart', 11],
+    ['price', 'Prix', 10], ['value', 'Valeur', 12], ['entries', 'Saisies', 9], ['counters', 'Compteurs', 25],
   ],
   area: [
     ['area', 'Zone', 24], ['area_code', 'Code zone', 12], ['subzones', 'Sous-zones', 10], ['entries', 'Saisies', 9], ['products', 'Articles', 10],

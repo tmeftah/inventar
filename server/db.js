@@ -135,6 +135,40 @@ const migrations = [
   ALTER TABLE inventory_lines ADD COLUMN prev_zone TEXT;
   ALTER TABLE inventory_lines ADD COLUMN zone TEXT;
   `,
+  // Stock per zone, by exact zone ("A" and "A / Regal 20" are two zones): validating a count only replaces
+  // the stock of the zones where the product was counted. products.stock stays the product's total; what it
+  // holds beyond the sum of its zones is stock without a zone (from the import or typed in Products).
+  // inventory_zone_lines keeps each zone stock a validation changed, so undoing it puts them back.
+  // The zone stocks of products whose stock still comes from their latest count are rebuilt from those counts.
+  `
+  CREATE TABLE zone_stock (
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    area_id    INTEGER NOT NULL REFERENCES areas(id) ON DELETE CASCADE,
+    qty        REAL NOT NULL,
+    PRIMARY KEY (product_id, area_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX idx_zone_stock_area ON zone_stock(area_id);
+
+  CREATE TABLE inventory_zone_lines (
+    inventory_id INTEGER NOT NULL REFERENCES inventories(id) ON DELETE CASCADE,
+    product_id   INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    area_id      INTEGER NOT NULL REFERENCES areas(id) ON DELETE CASCADE,
+    prev_qty     REAL,                       -- zone stock before the validation, NULL when none
+    qty          REAL,                       -- after, NULL when none
+    PRIMARY KEY (inventory_id, product_id, area_id)
+  ) WITHOUT ROWID;
+
+  INSERT INTO zone_stock (product_id, area_id, qty)
+  SELECT c.product_id, c.area_id, ROUND(SUM(c.qty), 4)
+  FROM counts c
+  JOIN products p        ON p.id = c.product_id
+  JOIN inventory_lines l ON l.inventory_id = c.inventory_id AND l.product_id = c.product_id
+  WHERE c.deleted_at IS NULL AND c.area_id IS NOT NULL AND l.counted = 1
+    AND p.stock IS NOT NULL AND l.stock IS NOT NULL AND ABS(p.stock - l.stock) < 0.00001
+    AND l.inventory_id = (SELECT MAX(l2.inventory_id) FROM inventory_lines l2 WHERE l2.product_id = p.id AND l2.counted = 1)
+  GROUP BY c.product_id, c.area_id
+  HAVING ROUND(SUM(c.qty), 4) <> 0;
+  `,
 ];
 
 function migrate() {

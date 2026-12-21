@@ -473,10 +473,7 @@
       </div>
       <label>Désignation <input id="n-designation"></label>
       <label>Code(s)-barres <input id="n-barcode" placeholder="séparés par |"></label>
-      <div class="row2">
-        <label>Prix <input id="n-price" inputmode="decimal" placeholder="0,000"></label>
-        <label>Stock <input id="n-stock" inputmode="decimal"></label>
-      </div>
+      <label>Prix <input id="n-price" inputmode="decimal" placeholder="0,000"></label>
       <div class="fld"><label for="n-zone-q">Zone</label><div class="combo field" id="n-zone-box"><input id="n-zone-q" class="combo-q" placeholder="Rechercher une zone…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="n-zone-list" aria-autocomplete="list"><button type="button" class="combo-x" title="Aucune zone" hidden><svg><use href="#i-x"/></svg></button><svg class="combo-chev"><use href="#i-chev"/></svg><input type="hidden" id="n-zone"><div class="combo-list" id="n-zone-list" role="listbox" hidden></div></div></div>
       <p class="error" id="n-err"></p>
       <div class="row">
@@ -495,8 +492,8 @@
       <ul class="v-checks" id="v-checks"></ul>
       <fieldset class="v-radio" id="v-unc">
         <legend id="v-unc-title">Articles non comptés</legend>
-        <label><input type="radio" name="v-unc" value="zero"><span><b>Mettre leur stock à 0</b><small>Inventaire complet : ce qui n'a pas été compté n'est plus en stock.</small></span></label>
-        <label><input type="radio" name="v-unc" value="keep"><span><b>Garder leur stock actuel</b><small>Inventaire partiel : seules certaines zones ou certains articles ont été comptés.</small></span></label>
+        <label><input type="radio" name="v-unc" value="zero"><span><b>Mettre à 0 ce qui n'a pas été compté</b><small>Inventaire complet : les articles non comptés, et les zones où un article n'a pas été compté, n'ont plus de stock.</small></span></label>
+        <label><input type="radio" name="v-unc" value="keep"><span><b>Garder le stock de ce qui n'a pas été compté</b><small>Inventaire partiel : le comptage d'une zone remplace seulement le stock de cette zone. Les autres zones de l'article et les articles non comptés gardent le leur.</small></span></label>
       </fieldset>
       <label class="v-ack" id="v-ack-wrap"><input type="checkbox" id="v-ack"><span>J'ai vérifié les points signalés ci-dessus</span></label>
       <p class="error" id="v-err"></p>

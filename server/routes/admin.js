@@ -60,7 +60,22 @@ const q = {
            p.extra,
            (SELECT COUNT(*) FROM counts c WHERE c.product_id = p.id AND c.deleted_at IS NULL AND c.inventory_id IS NULL) AS entries
     FROM products p ORDER BY p.code`),
+  // per product and zone: its stock there and the entries in progress (tree of the product list)
+  productZoneRows: db.prepare(`
+    SELECT u.pid AS id, u.area_id, a.name, a.sort, SUM(u.stock) AS stock, SUM(u.entries) AS entries, SUM(u.qty) AS qty FROM (
+      SELECT z.product_id AS pid, z.area_id, z.qty AS stock, 0 AS entries, 0 AS qty FROM zone_stock z
+      UNION ALL
+      SELECT c.product_id, c.area_id, NULL, COUNT(*), SUM(c.qty) FROM counts c
+      WHERE c.deleted_at IS NULL AND c.inventory_id IS NULL AND c.product_id IS NOT NULL AND c.area_id IS NOT NULL
+      GROUP BY c.product_id, c.area_id
+    ) u JOIN areas a ON a.id = u.area_id
+    GROUP BY u.pid, u.area_id`),
   productById: db.prepare('SELECT * FROM products WHERE id = ?'),
+  // an imported stock is a total: where it lies is no longer known, it becomes stock without a zone
+  clearZoneStock: db.prepare('DELETE FROM zone_stock WHERE product_id = ?'),
+  zoneStock: db.prepare(`
+    SELECT z.area_id, a.name AS area, z.qty FROM zone_stock z JOIN areas a ON a.id = z.area_id
+    WHERE z.product_id = ? ORDER BY z.qty DESC, a.sort, a.name COLLATE NOCASE`),
   productRefs: db.prepare('SELECT COUNT(*) AS n FROM counts WHERE product_id = ?'),
 
   stats: db.prepare(`
@@ -301,7 +316,15 @@ export default async function adminRoutes(app) {
     });
 
     // ------------------------------------------------------------ products
-    adm.get('/api/admin/products', async () => q.products.all());
+    // zones: [{ area, stock, entries, qty }] where the product has stock or entries in progress
+    adm.get('/api/admin/products', async () => {
+      const zones = new Map();
+      for (const z of q.productZoneRows.all()) {
+        if (!zones.has(z.id)) zones.set(z.id, []);
+        zones.get(z.id).push({ area: z.name, sort: z.sort, stock: z.stock, entries: z.entries, qty: z.qty });
+      }
+      return q.products.all().map((p) => (zones.has(p.id) ? { ...p, zones: zones.get(p.id) } : p));
+    });
 
     adm.post('/api/admin/products/preview', async (req, reply) => {
       if (!Buffer.isBuffer(req.body) || !req.body.length) return reply.code(400).send({ error: 'Fichier vide' });
@@ -345,7 +368,7 @@ export default async function adminRoutes(app) {
         INSERT INTO products (code, ${fields.join(', ')}${fields.length ? ', ' : ''}extra, active, updated_at)
         VALUES (@code, ${fields.map((f) => `@${f}`).join(', ')}${fields.length ? ', ' : ''}@extra, 1, @updated_at)
         ON CONFLICT(code) DO UPDATE SET ${updates.join(', ')}`);
-      const exists = db.prepare('SELECT 1 FROM products WHERE code = ?');
+      const current = db.prepare('SELECT id, stock FROM products WHERE code = ?');
 
       const result = { inserted: 0, updated: 0, skipped: 0, deactivated: 0 };
       const now = nowIso();
@@ -370,8 +393,10 @@ export default async function adminRoutes(app) {
             if (!mappedIdx.has(i) && h && (r[i] ?? '').trim()) extra[h] = r[i].trim();
           });
           rec.extra = Object.keys(extra).length ? JSON.stringify(extra) : null;
-          if (exists.get(code)) {
+          const before = current.get(code);
+          if (before) {
             if (!codes.has(code)) result.updated++;
+            if ('stock' in rec && rec.stock !== before.stock) q.clearZoneStock.run(before.id);
           } else result.inserted++;
           codes.add(code);
           upsert.run(rec);
@@ -408,9 +433,10 @@ export default async function adminRoutes(app) {
       const code = str(b.code, 100);
       if (!code) return reply.code(400).send({ error: 'Code obligatoire' });
       if (q.productByCode.get(code)) return reply.code(409).send({ error: 'Ce code existe déjà' });
+      // no stock: it comes from counting (or from the CSV import)
       const info = db
-        .prepare('INSERT INTO products (code, designation, barcode, price, unit, stock, zone) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(code, str(b.designation, 500), cleanBarcodes(b.barcode), parseNumber(b.price), str(b.unit, 50), parseNumber(b.stock), cleanZones(b.zone));
+        .prepare('INSERT INTO products (code, designation, barcode, price, unit, zone) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(code, str(b.designation, 500), cleanBarcodes(b.barcode), parseNumber(b.price), str(b.unit, 50), cleanZones(b.zone));
       const linked = linkUnknown();
       bumpProductsVersion();
       return { ...q.productById.get(info.lastInsertRowid), linked };
@@ -442,6 +468,8 @@ export default async function adminRoutes(app) {
       const id = Number(req.params.id);
       if (!q.productById.get(id)) return reply.code(404).send({ error: 'Introuvable' });
       const b = req.body || {};
+      // the stock only changes by validating a count, never by hand
+      if ('stock' in b) return reply.code(400).send({ error: 'Le stock ne se modifie pas à la main : il change seulement par la validation d\'un comptage.' });
       const set = {};
       if ('code' in b) {
         const code = str(b.code, 100);
@@ -454,7 +482,6 @@ export default async function adminRoutes(app) {
       if ('barcode' in b) set.barcode = cleanBarcodes(b.barcode);
       if ('unit' in b) set.unit = str(b.unit, 50);
       if ('price' in b) set.price = parseNumber(b.price);
-      if ('stock' in b) set.stock = parseNumber(b.stock);
       if ('zone' in b) set.zone = cleanZones(b.zone);
       if ('active' in b) set.active = b.active ? 1 : 0;
       const keys = Object.keys(set);
@@ -469,6 +496,16 @@ export default async function adminRoutes(app) {
         return { ...q.productById.get(id), linked };
       }
       return q.productById.get(id);
+    });
+
+    // Stock of the product per zone; what the total holds beyond them is stock without a zone.
+    adm.get('/api/admin/products/:id/stock', async (req, reply) => {
+      const p = q.productById.get(Number(req.params.id));
+      if (!p) return reply.code(404).send({ error: 'Introuvable' });
+      const zones = q.zoneStock.all(p.id);
+      const placed = zones.reduce((s, z) => s + z.qty, 0);
+      const loose = p.stock === null ? null : Math.round((p.stock - placed) * 10000) / 10000;
+      return { stock: p.stock, zones, loose };
     });
 
     adm.delete('/api/admin/products/:id', async (req) => {

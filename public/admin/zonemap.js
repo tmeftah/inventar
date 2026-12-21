@@ -260,7 +260,7 @@ function zmProdView() {
   for (const r of P.data.rows) {
     const counted = Object.entries(r.byArea || {}).filter(([id]) => !ids || ids.has(Number(id)));
     const kept = (r.kept || []).filter((id) => !ids || ids.has(id));
-    const last = Object.entries(r.lastBy || {}).filter(([id]) => !ids || ids.has(Number(id)));
+    const held = Object.entries(r.stockBy || {}).filter(([id]) => !ids || ids.has(Number(id)));
     if (!counted.length && !kept.length) continue;
     const sum = (list, f) => Math.round(list.reduce((t, [, v]) => t + f(v), 0) * 10000) / 10000;
     const where = [...new Set([...counted.map(([id]) => Number(id)), ...kept])].map((id) => rel.get(id) ?? '');
@@ -269,7 +269,7 @@ function zmProdView() {
       planned: kept.length > 0,
       entries: counted.reduce((t, [, v]) => t + v.entries, 0),
       qty: counted.length ? sum(counted, (v) => v.qty) : null,
-      last_qty: last.length ? sum(last, (v) => v) : null,
+      zone_stock: held.length ? sum(held, (v) => v) : null,
       where,
     });
   }
@@ -329,11 +329,11 @@ function zmProductRows() {
       `<td class="zm-pnotes">${notes.join(' ')}</td>` +
       `<td class="num">${r.entries ? `<b>${num(r.qty)}</b>${unit}` : '<em>à compter</em>'}</td>` +
       `<td class="num">${r.entries ? num(r.entries) : ''}</td>` +
-      `<td class="num">${has(r.last_qty) ? num(r.last_qty) : ''}</td>` +
+      `<td class="num">${has(r.zone_stock) ? num(r.zone_stock) : ''}</td>` +
       `<td class="num" title="${zs.length > 1 ? 'Stock total, toutes zones' : ''}">${has(r.stock) ? num(r.stock) : ''}</td></tr>`;
   }).join('');
   return `<table class="zm-ptable"><thead><tr><th>Article</th>${subCol ? '<th title="Sous-zone où l\'article est compté ou rangé">Sous-zone</th>' : ''}<th></th><th class="num">Compté</th><th class="num">Saisies</th>` +
-    `<th class="num" title="Quantité trouvée ici au dernier inventaire validé">Dernier inv.</th><th class="num" title="Stock de l'article (toutes zones)">Stock</th></tr></thead><tbody>${body}</tbody></table>` +
+    `<th class="num" title="Stock de l'article dans cette zone (et ses sous-zones), d'après les inventaires validés">Stock zone</th><th class="num" title="Stock de l'article (toutes zones)">Stock</th></tr></thead><tbody>${body}</tbody></table>` +
     (list.length > MAX ? `<p class="muted small zm-pempty">+ ${num(list.length - MAX)} autres · affinez la recherche</p>` : '');
 }
 /** Redraw only the product card (keeps the search box focused). */
