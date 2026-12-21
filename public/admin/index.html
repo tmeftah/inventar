@@ -154,9 +154,13 @@
             <input type="hidden" id="c-area">
             <div class="combo-list" id="c-area-list" role="listbox" hidden></div>
           </div>
-          <label class="select" title="Filtrer par compteur"><svg><use href="#i-users"/></svg>
-            <select id="c-counter"><option value="">Tous les compteurs</option></select>
-          </label>
+          <div class="combo" id="c-counter-box" title="Filtrer par compteur">
+            <svg><use href="#i-users"/></svg>
+            <input id="c-counter-q" class="combo-q" placeholder="Tous les compteurs" autocomplete="off" spellcheck="false" role="combobox" aria-label="Filtrer par compteur" aria-expanded="false" aria-controls="c-counter-list" aria-autocomplete="list">
+            <button type="button" class="combo-x" id="c-counter-x" title="Tous les compteurs" hidden><svg><use href="#i-x"/></svg></button>
+            <input type="hidden" id="c-counter">
+            <div class="combo-list" id="c-counter-list" role="listbox" hidden></div>
+          </div>
           <div class="chips">
             <label class="chip c-dup" title="Même article compté plusieurs fois dans une zone"><input type="checkbox" id="c-dups"><svg><use href="#i-copy"/></svg>Doublons</label>
             <label class="chip c-unk" title="Code-barres absent de la liste des articles"><input type="checkbox" id="c-unknown"><svg><use href="#i-help"/></svg>Inconnus</label>

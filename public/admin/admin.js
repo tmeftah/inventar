@@ -671,27 +671,27 @@ async function loadCounts(quiet) {
   }
 }
 
-/** Zone and counter drop-downs, rebuilt from the data while keeping the current choice. */
+/** Zone and counter filters, rebuilt from the data while keeping the current choice. */
 function fillCountFilters() {
-  const fill = (sel, first, items) => {
-    const cur = sel.value;
-    sel.innerHTML = `<option value="">${first}</option>` + items.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
-    sel.value = items.some(([v]) => v === cur) ? cur : '';
-  };
   fillAreaFilter();
-  const counters = [...new Set(S.counts.map((r) => r.counter))].sort((a, b) => a.localeCompare(b, 'fr'));
-  fill($('c-counter'), 'Tous les compteurs', counters.map((c) => [c, c]));
+  const n = new Map();
+  for (const r of S.counts) n.set(r.counter, (n.get(r.counter) || 0) + 1);
+  CF.setItems([
+    { v: '', name: 'Tous les compteurs', n: S.counts.length, all: true },
+    ...[...n.keys()].sort((a, b) => a.localeCompare(b, 'fr')).map((c) => ({ v: c, name: c, n: n.get(c), pre: avDot(c) })),
+  ]);
 }
 
-// ------------------------------------------------- zone search box (completion)
-// Used where a zone is chosen from a list that can be long: the Comptages filter, the new-entry
-// form and the merge dialog. Markup: .combo > input.combo-q, input[type=hidden] (the value),
+// ------------------------------------------------- search box with completion
+// Used where a choice is made from a list that can be long: the zone and counter filters of
+// Comptages, the zone of the new-entry form and of the merge dialog. Markup: .combo > input.combo-q, input[type=hidden] (the value),
 // .combo-list, and optionally button.combo-x (clear). The list is placed against the window,
 // so a dialog does not cut it off.
 const COMBO_MAX = 200; // rows drawn at once; typing narrows the rest
-class ZoneCombo {
-  constructor(root, { onPick = () => {}, mark = false } = {}) {
-    Object.assign(this, { root, onPick, mark, items: [], shown: [], active: 0, open: false, typed: false });
+class Combo {
+  /** what: [singular, plural] of the items, for the empty-list messages. */
+  constructor(root, { onPick = () => {}, mark = false, what = ['zone', 'zones'] } = {}) {
+    Object.assign(this, { root, onPick, mark, what, items: [], shown: [], active: 0, open: false, typed: false });
     this.q = root.querySelector('.combo-q');
     this.val = root.querySelector('input[type=hidden]');
     this.list = root.querySelector('.combo-list');
@@ -730,7 +730,8 @@ class ZoneCombo {
   label() {
     const v = this.value;
     const it = this.items.find((x) => x.v === v);
-    if (!this.open) this.q.value = v ? (it ? it.name : S.areas.find((a) => String(a.id) === v)?.name || '') : '';
+    const zone = () => S.areas.find((a) => String(a.id) === v)?.name; // a zone not offered (inactive)
+    if (!this.open) this.q.value = v ? (it ? it.name : (this.what[0] === 'zone' && zone()) || v) : '';
     this.q.title = this.q.value;
     if (this.x) this.x.hidden = !v;
     if (this.mark) this.root.classList.toggle('on', !!v);
@@ -752,12 +753,12 @@ class ZoneCombo {
     this.list.innerHTML = this.shown.length
       ? this.shown.map((it, i) =>
           `<div class="ca-item${i === this.active ? ' active' : ''}${it.v === cur ? ' on' : ''}${counts && !it.n ? ' none' : ''}" role="option" id="${this.pid}${i}" data-i="${i}" aria-selected="${it.v === cur}" title="${esc(it.name)}">` +
-          `<span class="grow" style="padding-left:${!tests.length && it.area ? zoneDepth(it.name) * 16 : 0}px">${it.area ? (tests.length ? zoneLabel(it.name) : esc(zoneLeaf(it.name))) : esc(it.name)}</span>` +
+          (it.pre || '') + `<span class="grow" style="padding-left:${!tests.length && it.area ? zoneDepth(it.name) * 16 : 0}px">${it.area ? (tests.length ? zoneLabel(it.name) : esc(zoneLeaf(it.name))) : esc(it.name)}</span>` +
           (it.code ? `<span class="lvl">${esc(it.code)}</span>` : '') +
           (it.inactive ? '<span class="ca-off">inactive</span>' : '') +
           (counts ? `<span class="ca-n">${it.n ? num(it.n) : '–'}</span>` : '') + `</div>`).join('') +
         (list.length > COMBO_MAX ? `<p class="ca-more">et ${num(list.length - COMBO_MAX)} autres : tapez pour affiner</p>` : '')
-      : `<p class="ca-more">${this.items.length ? 'Aucune zone ne correspond' : 'Aucune zone : créez-en dans Zones › Gestion'}</p>`;
+      : `<p class="ca-more">${this.items.length ? `Aucun résultat pour « ${esc(this.q.value.trim())} »` : this.what[0] === 'zone' ? 'Aucune zone : créez-en dans Zones › Gestion' : `Aucun ${this.what[0]}`}</p>`;
     this.q.setAttribute('aria-activedescendant', this.shown.length ? this.pid + this.active : '');
   }
   move(i) {
@@ -822,7 +823,7 @@ class ZoneCombo {
   }
 }
 
-/** The zones as combo items: active ones, plus `keep` (ids of inactive zones to offer anyway). */
+/** The zones as Combo items: active ones, plus `keep` (ids of inactive zones to offer anyway). */
 function zoneItems(keep = new Set(), counts) {
   return S.areas.filter((a) => a.active || keep.has(a.id)).map((a) => ({
     v: String(a.id), name: a.name, code: a.code, area: true, inactive: !a.active, n: counts ? counts(a) : undefined,
@@ -830,7 +831,7 @@ function zoneItems(keep = new Set(), counts) {
 }
 
 // Comptages filter: the zone tree with each zone's entries (sub-zones included).
-let AF;
+let AF, CF;
 function fillAreaFilter() {
   const own = new Map();
   for (const r of S.counts) own.set(r.area_id, (own.get(r.area_id) || 0) + 1);
@@ -848,10 +849,11 @@ function fillAreaFilter() {
     ...zoneItems(new Set(own.keys()), (a) => branch.get(zoneKey(a.name)) || 0),
   ]);
 }
-function bindZoneCombos() {
-  AF = new ZoneCombo($('c-area-box'), { mark: true, onPick: () => { $('c-area-q').blur(); applyCountsFilter(); } });
-  S.addArea = new ZoneCombo($('e-area-box'), { onPick: () => $('e-qty').focus() });
-  S.mergeArea = new ZoneCombo($('m-area-box'), { onPick: () => $('m-qty').focus() });
+function bindCombos() {
+  AF = new Combo($('c-area-box'), { mark: true, onPick: () => { $('c-area-q').blur(); applyCountsFilter(); } });
+  CF = new Combo($('c-counter-box'), { mark: true, what: ['compteur', 'compteurs'], onPick: () => { $('c-counter-q').blur(); applyCountsFilter(); } });
+  S.addArea = new Combo($('e-area-box'), { onPick: () => $('e-qty').focus() });
+  S.mergeArea = new Combo($('m-area-box'), { onPick: () => $('m-qty').focus() });
 }
 
 function countsFiltered() {
@@ -867,14 +869,13 @@ function updateCountsInfo(shown) {
   if (shown === undefined) shown = t.getDataCount('active');
   $('c-info').innerHTML = shown === total ? `${num(total)} ${pl(total, 'saisie', 'saisies')}` : `<b>${num(shown)}</b> / ${num(total)} ${pl(total, 'saisie', 'saisies')}`;
   $('c-reset').hidden = !countsFiltered();
-  $('c-counter').classList.toggle('on', !!$('c-counter').value);
 }
 
 function resetCountsFilters() {
   const reload = $('c-deleted').checked;
   $('c-search').value = '';
   AF.set('');
-  $('c-counter').value = '';
+  CF.set('');
   for (const id of ['c-dups', 'c-unknown', 'c-sales', 'c-edited', 'c-deleted']) $(id).checked = false;
   tables.counts.clearHeaderFilter();
   applyCountsFilter();
@@ -1912,13 +1913,8 @@ function showCountsFor({ area, counter, text } = {}) {
   switchTab('counts');
   resetCountsFilters();
   if (text) $('c-search').value = text;
-  const set = (sel, v) => {
-    if (v === undefined) return;
-    if (![...sel.options].some((o) => o.value === String(v))) sel.insertAdjacentHTML('beforeend', `<option value="${esc(v)}">${esc(v)}</option>`);
-    sel.value = String(v);
-  };
   if (area !== undefined) AF.set(String(area));
-  set($('c-counter'), counter);
+  if (counter !== undefined) CF.set(String(counter));
   applyCountsFilter();
 }
 function countsChip(id) {
@@ -2308,8 +2304,8 @@ function bind() {
   $('c-group').addEventListener('change', applyGrouping);
   let st;
   $('c-search').addEventListener('input', () => { clearTimeout(st); st = setTimeout(applyCountsFilter, 200); });
-  for (const id of ['c-dups', 'c-unknown', 'c-sales', 'c-edited', 'c-counter']) $(id).addEventListener('change', applyCountsFilter);
-  bindZoneCombos();
+  for (const id of ['c-dups', 'c-unknown', 'c-sales', 'c-edited']) $(id).addEventListener('change', applyCountsFilter);
+  bindCombos();
   $('c-reset').addEventListener('click', resetCountsFilters);
   // Column chooser (all tables).
   document.addEventListener('click', (e) => {
