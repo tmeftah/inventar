@@ -1767,34 +1767,106 @@ async function ensureProducts() {
 }
 
 // -------------------------------------------------------------- zone board
+// Grouped by top-level zone: one section per zone that has sub-zones (its figures cover the
+// branch), then the zones without sub-zones. Folded sections are remembered in this browser.
+const ZB_FOLD = 'inventar.zfold';
+const zbFolded = () => { try { return new Set(JSON.parse(localStorage.getItem(ZB_FOLD) || '[]')); } catch { return new Set(); } };
+function zbFold(key) {
+  const f = zbFolded();
+  f.has(key) ? f.delete(key) : f.add(key);
+  localStorage.setItem(ZB_FOLD, JSON.stringify([...f]));
+  const g = document.querySelector(`.zgroup[data-key="${CSS.escape(key)}"]`);
+  if (g) { g.classList.toggle('folded', f.has(key)); g.querySelector('[data-fold]').setAttribute('aria-expanded', String(!f.has(key))); }
+}
+
 async function loadZoneBoard() {
   try {
-    const rows = await api('/api/admin/summary?by=area&mode=all');
+    const rows = await api('/api/admin/summary?by=area&mode=all'); // tree order, a zone's figures include its sub-zones
     const now = Date.now();
-    const max = Math.max(1, ...rows.map((r) => r.entries));
-    const isLive = (r) => r.last_at && now - new Date(r.last_at).getTime() < 10 * 60 * 1000;
-    const started = rows.filter((r) => r.entries > 0).length;
-    const live = rows.filter(isLive).length;
-    $('z-info').innerHTML = `<b>${started}</b> / ${rows.length} ${pl(rows.length, 'zone commencée', 'zones commencées')}` + (live ? ` · <b>${live}</b> en cours` : '');
-    const order = new Map(S.areas.map((a, i) => [a.id, i]));
-    rows.sort((x, y) => (order.get(x.area_id) ?? 1e9) - (order.get(y.area_id) ?? 1e9));
-    $('zboard').innerHTML = rows.length
-      ? rows
-          .map((r, i) => {
-            const a = S.areas.find((x) => x.name === r.area);
-            const st = !r.entries ? ['', 'Non commencée'] : isLive(r) ? ['live', 'En cours'] : ['idle', 'En pause'];
-            const counters = String(r.counters || '').split(',').filter(Boolean);
-            return `<button class="zcard${r.entries ? '' : ' empty-z'}" data-area="${a ? a.id : ''}" data-n="${r.entries}" style="animation-delay:${Math.min(i, 16) * 30}ms">` +
-              `<div class="zc-top"><b title="${esc(r.area)}">${zoneLabel(r.area)}</b><span class="zst ${st[0]}"><i></i>${st[1]}</span></div>` +
-              `<div class="zc-nums"><div><b>${num(r.entries)}</b><small>${pl(r.entries, 'saisie', 'saisies')}</small></div>` +
-              `<div><b>${num(r.products)}</b><small>${pl(r.products, 'article', 'articles')}</small></div>` +
-              `<div><b>${money(r.value)}</b><small>valeur</small></div></div>` +
-              `<div class="zc-bar"><i style="width:${(r.entries / max) * 100}%"></i></div>` +
-              `<div class="zc-foot"><span class="avs">${counters.slice(0, 5).map(avDot).join('')}${counters.length > 5 ? `<span class="av" style="background:var(--faint)">+${counters.length - 5}</span>` : ''}</span>` +
-              `<span>${r.last_at ? rel(r.last_at) : 'aucune saisie'}</span></div></button>`;
-          })
-          .join('')
-      : '<div class="pal-empty">Aucune zone : créez-les dans « Gestion ».</div>';
+    const isLive = (t) => t && now - new Date(t).getTime() < 10 * 60 * 1000;
+    const state = (n, last) => (!n ? ['', 'Non commencée'] : isLive(last) ? ['live', 'En cours'] : ['idle', 'En pause']);
+    const avatars = (cs) => {
+      const c = String(cs || '').split(',').filter(Boolean);
+      return `<span class="avs">${c.slice(0, 5).map(avDot).join('')}${c.length > 5 ? `<span class="av" style="background:var(--faint)">+${c.length - 5}</span>` : ''}</span>`;
+    };
+    // Where people count: the zones without sub-zones.
+    const leaves = (list) => list.filter((r) => !r.subzones);
+    const all = leaves(rows);
+    const started = all.filter((r) => r.entries > 0).length;
+    const live = all.filter((r) => isLive(r.last_at)).length;
+    $('z-info').innerHTML = `<b>${started}</b> / ${all.length} ${pl(all.length, 'zone commencée', 'zones commencées')}` + (live ? ` · <b>${live}</b> en cours` : '');
+
+    // Each row under its top-level zone.
+    const byKey = new Map(rows.map((r) => [zoneKey(r.area), r]));
+    const topOf = (r) => { const p = zoneKey(r.area).split('/'); for (let i = 1; i < p.length; i++) { const t = byKey.get(p.slice(0, i).join('/')); if (t) return t; } return r; };
+    const groups = new Map();
+    const loose = [];
+    for (const r of rows) {
+      const t = topOf(r);
+      if (t !== r) (groups.get(t) || loose).push(r);
+      else if (r.subzones) groups.set(r, []);
+      else loose.push(r);
+    }
+    for (const [t, list] of groups) if (!list.length) { groups.delete(t); loose.push(t); }
+
+    let i = 0;
+    // label: the name shown; within: the path between the group's zone and this one ("dans Allée 1")
+    const card = (r, label, max, own, within) => {
+      const n = own ? r.own_entries : r.entries, last = own ? r.own_last_at : r.last_at;
+      const products = own ? r.own_products : r.products, value = own ? r.own_value : r.value;
+      const st = state(n, last);
+      const tag = [
+        within ? `dans ${esc(within)}` : '',
+        own ? 'sans ses sous-zones' : r.subzones ? `avec ${r.subzones} ${pl(r.subzones, 'sous-zone', 'sous-zones')}` : '',
+      ].filter(Boolean).join(' · ');
+      return `<button class="zcard${n ? '' : ' empty-z'}" data-area="${r.area_id}" data-n="${n}" style="animation-delay:${Math.min(i++, 16) * 30}ms">` +
+        `<div class="zc-top"><b title="${esc(r.area)}">${label}</b><span class="zst ${st[0]}"><i></i>${st[1]}</span></div>` +
+        (tag ? `<div class="zc-tag">${tag}</div>` : '') +
+        `<div class="zc-nums"><div><b>${num(n)}</b><small>${pl(n, 'saisie', 'saisies')}</small></div>` +
+        `<div><b>${num(products)}</b><small>${pl(products, 'article', 'articles')}</small></div>` +
+        `<div><b>${money(value)}</b><small>valeur</small></div></div>` +
+        `<div class="zc-bar"><i style="width:${(n / max) * 100}%"></i></div>` +
+        `<div class="zc-foot">${avatars(own ? r.own_counters : r.counters)}<span>${last ? rel(last) : 'aucune saisie'}</span></div></button>`;
+    };
+    const folded = zbFolded();
+    const section = (key, head, cards) =>
+      `<section class="zgroup${folded.has(key) ? ' folded' : ''}" data-key="${esc(key)}">${head(folded.has(key))}<div class="zgrid">${cards}</div></section>`;
+    const meta = (list) => {
+      const l = leaves(list), s = l.filter((r) => r.entries > 0).length;
+      return { s, n: l.length, pct: l.length ? (s / l.length) * 100 : 0 };
+    };
+
+    let html = '';
+    for (const [t, list] of groups) {
+      const depth = zoneParts(t.area).length;
+      const max = Math.max(1, t.own_entries, ...list.map((r) => r.entries));
+      const m = meta(list);
+      const st = state(t.entries, t.last_at);
+      const cards = (t.own_entries ? card(t, esc(t.area), max, true) : '') +
+        list.map((r) => { const p = zoneParts(r.area); return card(r, esc(p.at(-1)), max, false, p.slice(depth, -1).join(ZSEP)); }).join('');
+      html += section(zoneKey(t.area), (f) =>
+        `<div class="zg-head">` +
+          `<button class="zg-fold" data-fold="${esc(zoneKey(t.area))}" aria-expanded="${!f}" title="Replier / déplier">${icon('chev')}</button>` +
+          `<button class="zg-name" data-area="${t.area_id}" data-n="${t.entries}" title="Voir les saisies de ${esc(t.area)} et de ses sous-zones"><b>${esc(t.area)}</b></button>` +
+          `<span class="zst ${st[0]}"><i></i>${st[1]}</span>` +
+          `<span class="zg-meta"><b>${m.s}</b> / ${m.n} ${pl(m.n, 'sous-zone commencée', 'sous-zones commencées')}` +
+            ` · <b>${num(t.entries)}</b> ${pl(t.entries, 'saisie', 'saisies')} · <b>${num(t.products)}</b> ${pl(t.products, 'article', 'articles')} · <b>${money(t.value)}</b></span>` +
+          `<span class="zg-bar" title="${Math.round(m.pct)} % des sous-zones commencées"><i style="width:${m.pct}%"></i></span>` +
+          `<span class="zg-foot">${avatars(t.counters)}<span>${t.last_at ? rel(t.last_at) : ''}</span></span>` +
+        `</div>`, cards);
+    }
+    if (loose.length) {
+      const max = Math.max(1, ...loose.map((r) => r.entries));
+      const m = meta(loose);
+      const cards = loose.map((r) => card(r, zoneLabel(r.area), max)).join('');
+      html += groups.size
+        ? section('', (f) =>
+            `<div class="zg-head"><button class="zg-fold" data-fold="" aria-expanded="${!f}" title="Replier / déplier">${icon('chev')}</button>` +
+            `<span class="zg-name static"><b>Autres zones</b></span><span class="zg-meta"><b>${m.s}</b> / ${m.n} ${pl(m.n, 'zone commencée', 'zones commencées')}</span>` +
+            `<span class="zg-bar"><i style="width:${m.pct}%"></i></span></div>`, cards)
+        : `<div class="zgrid">${cards}</div>`;
+    }
+    $('zboard').innerHTML = html || '<div class="pal-empty">Aucune zone : créez-les dans « Gestion ».</div>';
   } catch (e) { fail(e); }
 }
 
@@ -2014,7 +2086,9 @@ function bindNew() {
   $('z-view').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) setZoneView(b.dataset.view); });
   $('z-refresh').addEventListener('click', (e) => { spinOnce(e.currentTarget); S.zoneView === 'board' ? loadZoneBoard() : S.zoneView === 'map' ? zmRefresh() : loadAreas(); });
   $('zboard').addEventListener('click', (e) => {
-    const c = e.target.closest('.zcard');
+    const f = e.target.closest('[data-fold]');
+    if (f) return zbFold(f.dataset.fold);
+    const c = e.target.closest('.zcard, .zg-name[data-area]');
     if (!c) return;
     if (!Number(c.dataset.n)) return toast('Aucune saisie dans cette zone pour l\'instant');
     showCountsFor({ area: Number(c.dataset.area) });

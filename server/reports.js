@@ -113,11 +113,15 @@ function areaSummary(mode) {
     const products = new Set();
     const counters = new Set();
     const t = { entries: 0, qty: 0, value: 0, first_at: null, last_at: null };
-    const own = { entries: 0, qty: 0, value: 0 };
+    const own = { entries: 0, qty: 0, value: 0, products: new Set(), counters: new Set(), last_at: null };
     for (const id of ids) {
       for (const r of byArea.get(id) || []) {
         t.entries += r.entries; t.qty += r.qty; t.value += r.value;
-        if (id === a.id) { own.entries += r.entries; own.qty += r.qty; own.value += r.value; }
+        if (id === a.id) {
+          own.entries += r.entries; own.qty += r.qty; own.value += r.value; own.products.add(r.pk);
+          for (const c of String(r.counters ?? '').split(',')) if (c) own.counters.add(c);
+          if (!own.last_at || r.last_at > own.last_at) own.last_at = r.last_at;
+        }
         products.add(r.pk);
         for (const c of String(r.counters ?? '').split(',')) if (c) counters.add(c);
         if (!t.first_at || r.first_at < t.first_at) t.first_at = r.first_at;
@@ -130,7 +134,8 @@ function areaSummary(mode) {
       area_id: a.id, area: a.name, area_code: a.code, entries: t.entries, products: products.size,
       qty: round(t.qty), value: round(t.value, 2), counters: [...counters].join(',') || null,
       first_at: t.first_at, last_at: t.last_at, subzones: ids.length - 1,
-      own_entries: own.entries, own_qty: round(own.qty), own_value: round(own.value, 2),
+      own_entries: own.entries, own_qty: round(own.qty), own_value: round(own.value, 2), own_products: own.products.size,
+      own_counters: [...own.counters].join(',') || null, own_last_at: own.last_at,
     });
   }
   return out;
