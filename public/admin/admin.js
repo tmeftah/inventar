@@ -683,12 +683,154 @@ function fillCountFilters() {
   fill($('c-counter'), 'Tous les compteurs', counters.map((c) => [c, c]));
 }
 
-// Zone filter of Comptages: a search box with completion, as the zone list can be long.
-// The choice is kept in the hidden #c-area (a zone id, 'none' or '' for all zones).
-const CA = { items: [], shown: [], active: 0, open: false, typed: false };
-const CA_MAX = 200; // rows drawn at once; typing narrows the rest
+// ------------------------------------------------- zone search box (completion)
+// Used where a zone is chosen from a list that can be long: the Comptages filter, the new-entry
+// form and the merge dialog. Markup: .combo > input.combo-q, input[type=hidden] (the value),
+// .combo-list, and optionally button.combo-x (clear). The list is placed against the window,
+// so a dialog does not cut it off.
+const COMBO_MAX = 200; // rows drawn at once; typing narrows the rest
+class ZoneCombo {
+  constructor(root, { onPick = () => {}, mark = false } = {}) {
+    Object.assign(this, { root, onPick, mark, items: [], shown: [], active: 0, open: false, typed: false });
+    this.q = root.querySelector('.combo-q');
+    this.val = root.querySelector('input[type=hidden]');
+    this.list = root.querySelector('.combo-list');
+    this.x = root.querySelector('.combo-x');
+    this.pid = root.id + '-o';
+    const q = this.q;
+    q.addEventListener('focus', () => q.select());
+    q.addEventListener('click', () => this.show());
+    q.addEventListener('blur', () => this.hide());
+    q.addEventListener('input', () => { this.show(); this.typed = true; this.active = 0; this.render(); });
+    q.addEventListener('keydown', (e) => this.key(e));
+    // keep the focus in the box while a zone is clicked
+    this.list.addEventListener('mousedown', (e) => e.preventDefault());
+    this.list.addEventListener('click', (e) => { const it = e.target.closest('.ca-item'); if (it) this.pick(Number(it.dataset.i)); });
+    this.list.addEventListener('mousemove', (e) => { const it = e.target.closest('.ca-item'); if (it && Number(it.dataset.i) !== this.active) this.move(Number(it.dataset.i)); });
+    if (this.x) {
+      this.x.addEventListener('mousedown', (e) => e.preventDefault());
+      this.x.addEventListener('click', () => { this.hide(); this.set('', true); });
+    }
+    addEventListener('resize', () => this.hide());
+    document.addEventListener('scroll', (e) => { if (this.open && !this.list.contains(e.target)) this.place(); }, true);
+  }
+  get value() { return this.val.value; }
+  /** items: [{ v, name, area?, code?, inactive?, n?, all? }] in tree order. */
+  setItems(items) {
+    this.items = items.map((it) => ({ ...it, hay: it.hay ?? norm(`${it.name} ${it.code || ''}`) }));
+    if (this.value && !this.items.some((it) => it.v === this.value)) this.val.value = '';
+    this.label();
+    if (this.open) this.render();
+  }
+  set(v, fire = false) {
+    this.val.value = v ?? '';
+    this.label();
+    if (fire) this.onPick(this.value);
+  }
+  label() {
+    const v = this.value;
+    const it = this.items.find((x) => x.v === v);
+    if (!this.open) this.q.value = v ? (it ? it.name : S.areas.find((a) => String(a.id) === v)?.name || '') : '';
+    this.q.title = this.q.value;
+    if (this.x) this.x.hidden = !v;
+    if (this.mark) this.root.classList.toggle('on', !!v);
+  }
+  render() {
+    const tests = this.typed ? searchTests(this.q.value) : [];
+    let list = tests.length ? this.items.filter((it) => !it.all && tests.every((t) => t(it.hay))) : this.items;
+    if (tests.length) {
+      // typed words that are whole words of the name come first: "allée 2 rack 7" puts
+      // "Allée 2 / Rack 7" before "Allée 1 / Rack 27"; ties keep the tree order
+      const words = norm(this.q.value).split(/[^a-z0-9]+/).filter(Boolean);
+      const hits = (it) => { const w = ` ${it.hay.replace(/[^a-z0-9]+/g, ' ')} `; return words.filter((x) => w.includes(` ${x} `)).length; };
+      list = list.map((it, i) => [hits(it), i, it]).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map((x) => x[2]);
+    }
+    const counts = this.items.some((it) => it.n !== undefined);
+    this.shown = list.slice(0, COMBO_MAX);
+    this.active = Math.min(this.active, Math.max(0, this.shown.length - 1));
+    const cur = this.value;
+    this.list.innerHTML = this.shown.length
+      ? this.shown.map((it, i) =>
+          `<div class="ca-item${i === this.active ? ' active' : ''}${it.v === cur ? ' on' : ''}${counts && !it.n ? ' none' : ''}" role="option" id="${this.pid}${i}" data-i="${i}" aria-selected="${it.v === cur}" title="${esc(it.name)}">` +
+          `<span class="grow" style="padding-left:${!tests.length && it.area ? zoneDepth(it.name) * 16 : 0}px">${it.area ? (tests.length ? zoneLabel(it.name) : esc(zoneLeaf(it.name))) : esc(it.name)}</span>` +
+          (it.code ? `<span class="lvl">${esc(it.code)}</span>` : '') +
+          (it.inactive ? '<span class="ca-off">inactive</span>' : '') +
+          (counts ? `<span class="ca-n">${it.n ? num(it.n) : '–'}</span>` : '') + `</div>`).join('') +
+        (list.length > COMBO_MAX ? `<p class="ca-more">et ${num(list.length - COMBO_MAX)} autres : tapez pour affiner</p>` : '')
+      : `<p class="ca-more">${this.items.length ? 'Aucune zone ne correspond' : 'Aucune zone : créez-en dans Zones › Gestion'}</p>`;
+    this.q.setAttribute('aria-activedescendant', this.shown.length ? this.pid + this.active : '');
+  }
+  move(i) {
+    if (!this.shown.length) return;
+    this.active = Math.max(0, Math.min(this.shown.length - 1, i));
+    this.list.querySelectorAll('.ca-item').forEach((el, j) => el.classList.toggle('active', j === this.active));
+    this.q.setAttribute('aria-activedescendant', this.pid + this.active);
+    $(this.pid + this.active)?.scrollIntoView({ block: 'nearest' });
+  }
+  /** Under the box, or above it when there is no room below. */
+  place() {
+    const r = this.q.getBoundingClientRect();
+    const w = Math.max(r.width, 340);
+    const st = this.list.style;
+    st.width = w + 'px';
+    st.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+    const below = innerHeight - r.bottom - 14, above = r.top - 14;
+    const up = below < 240 && above > below;
+    st.maxHeight = Math.min(440, up ? above : below) + 'px';
+    st.top = up ? 'auto' : r.bottom + 6 + 'px';
+    st.bottom = up ? innerHeight - r.top + 6 + 'px' : 'auto';
+  }
+  show() {
+    if (this.open) return;
+    this.open = true;
+    this.typed = false;
+    this.active = Math.max(0, this.items.findIndex((it) => it.v === this.value));
+    this.render();
+    this.list.hidden = false;
+    this.place();
+    this.q.setAttribute('aria-expanded', 'true');
+    this.q.select();
+    $(this.pid + this.active)?.scrollIntoView({ block: 'nearest' });
+  }
+  hide() {
+    if (!this.open) return;
+    this.open = false;
+    this.list.hidden = true;
+    this.q.setAttribute('aria-expanded', 'false');
+    this.label();
+  }
+  pick(i) {
+    const it = this.shown[i];
+    if (!it) return;
+    this.hide();
+    this.set(it.v, true);
+  }
+  key(e) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!this.open) return this.show();
+      this.move(this.active + (e.key === 'ArrowDown' ? 1 : -1));
+    } else if (e.key === 'PageDown' || e.key === 'PageUp') {
+      if (this.open) { e.preventDefault(); this.move(this.active + (e.key === 'PageDown' ? 10 : -10)); }
+    } else if (e.key === 'Enter') {
+      // open: choose; closed: let the form submit
+      if (this.open) { e.preventDefault(); this.pick(this.active); }
+    } else if (e.key === 'Escape') {
+      // open: close the list only (not the dialog around it)
+      if (this.open) { e.preventDefault(); e.stopPropagation(); this.hide(); }
+    } else if (e.key === 'Tab') this.hide();
+  }
+}
 
-/** The zones to offer, in tree order, each with its number of entries (sub-zones included). */
+/** The zones as combo items: active ones, plus `keep` (ids of inactive zones to offer anyway). */
+function zoneItems(keep = new Set(), counts) {
+  return S.areas.filter((a) => a.active || keep.has(a.id)).map((a) => ({
+    v: String(a.id), name: a.name, code: a.code, area: true, inactive: !a.active, n: counts ? counts(a) : undefined,
+  }));
+}
+
+// Comptages filter: the zone tree with each zone's entries (sub-zones included).
+let AF;
 function fillAreaFilter() {
   const own = new Map();
   for (const r of S.counts) own.set(r.area_id, (own.get(r.area_id) || 0) + 1);
@@ -700,108 +842,16 @@ function fillAreaFilter() {
     const p = zoneKey(a.name).split('/');
     for (let i = 1; i <= p.length; i++) { const k = p.slice(0, i).join('/'); branch.set(k, (branch.get(k) || 0) + n); }
   }
-  CA.items = [
+  AF.setItems([
     { v: '', name: 'Toutes les zones', n: S.counts.length, all: true },
     ...(own.has(null) ? [{ v: 'none', name: '(sans zone)', n: own.get(null), hay: norm('sans zone aucune') }] : []),
-    ...S.areas.filter((a) => a.active || own.has(a.id)).map((a) => ({
-      v: String(a.id), name: a.name, code: a.code, area: true, inactive: !a.active,
-      n: branch.get(zoneKey(a.name)) || 0, hay: norm(`${a.name} ${a.code || ''}`),
-    })),
-  ];
-  if ($('c-area').value && !CA.items.some((it) => it.v === $('c-area').value)) $('c-area').value = '';
-  caLabel();
-  if (CA.open) caRender();
+    ...zoneItems(new Set(own.keys()), (a) => branch.get(zoneKey(a.name)) || 0),
+  ]);
 }
-function caLabel() {
-  const v = $('c-area').value;
-  const it = CA.items.find((x) => x.v === v);
-  if (!CA.open) $('c-area-q').value = v ? (it ? it.name : S.areas.find((a) => String(a.id) === v)?.name || '') : '';
-  $('c-area-x').hidden = !v;
-  $('c-area-box').classList.toggle('on', !!v);
-}
-function setAreaFilter(v, apply = true) {
-  $('c-area').value = v ?? '';
-  caLabel();
-  if (apply) applyCountsFilter();
-}
-function caRender() {
-  const tests = CA.typed ? searchTests($('c-area-q').value) : [];
-  const list = tests.length ? CA.items.filter((it) => !it.all && tests.every((t) => t(it.hay))) : CA.items;
-  CA.shown = list.slice(0, CA_MAX);
-  CA.active = Math.min(CA.active, Math.max(0, CA.shown.length - 1));
-  const cur = $('c-area').value;
-  $('c-area-list').innerHTML = CA.shown.length
-    ? CA.shown.map((it, i) =>
-        `<div class="ca-item${i === CA.active ? ' active' : ''}${it.v === cur ? ' on' : ''}${it.n ? '' : ' none'}" role="option" id="ca-${i}" data-i="${i}" aria-selected="${it.v === cur}" title="${esc(it.name)}">` +
-        `<span class="grow" style="padding-left:${!tests.length && it.area ? zoneDepth(it.name) * 16 : 0}px">${it.area ? (tests.length ? zoneLabel(it.name) : esc(zoneLeaf(it.name))) : esc(it.name)}</span>` +
-        (it.code ? `<span class="lvl">${esc(it.code)}</span>` : '') +
-        (it.inactive ? '<span class="ca-off">inactive</span>' : '') +
-        `<span class="ca-n">${it.n ? num(it.n) : '–'}</span></div>`).join('') +
-      (list.length > CA_MAX ? `<p class="ca-more">et ${num(list.length - CA_MAX)} autres : tapez pour affiner</p>` : '')
-    : '<p class="ca-more">Aucune zone ne correspond</p>';
-  $('c-area-q').setAttribute('aria-activedescendant', CA.shown.length ? `ca-${CA.active}` : '');
-}
-function caMove(i) {
-  if (!CA.shown.length) return;
-  CA.active = Math.max(0, Math.min(CA.shown.length - 1, i));
-  document.querySelectorAll('#c-area-list .ca-item').forEach((el, j) => el.classList.toggle('active', j === CA.active));
-  $('c-area-q').setAttribute('aria-activedescendant', `ca-${CA.active}`);
-  $('ca-' + CA.active)?.scrollIntoView({ block: 'nearest' });
-}
-function caOpen() {
-  if (CA.open) return;
-  CA.open = true;
-  CA.typed = false;
-  CA.active = Math.max(0, CA.items.findIndex((it) => it.v === $('c-area').value));
-  caRender();
-  $('c-area-list').hidden = false;
-  $('c-area-q').setAttribute('aria-expanded', 'true');
-  $('c-area-q').select();
-  $('ca-' + CA.active)?.scrollIntoView({ block: 'nearest' });
-}
-function caClose() {
-  if (!CA.open) return;
-  CA.open = false;
-  $('c-area-list').hidden = true;
-  $('c-area-q').setAttribute('aria-expanded', 'false');
-  caLabel();
-}
-function caPick(i) {
-  const it = CA.shown[i];
-  if (!it) return;
-  caClose();
-  setAreaFilter(it.v);
-  $('c-area-q').blur();
-}
-function bindAreaFilter() {
-  const q = $('c-area-q');
-  q.addEventListener('focus', caOpen);
-  q.addEventListener('click', caOpen);
-  q.addEventListener('blur', caClose);
-  q.addEventListener('input', () => { if (!CA.open) caOpen(); CA.typed = true; CA.active = 0; caRender(); });
-  q.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (!CA.open) return caOpen();
-      caMove(CA.active + (e.key === 'ArrowDown' ? 1 : -1));
-    } else if (e.key === 'PageDown' || e.key === 'PageUp') {
-      if (CA.open) { e.preventDefault(); caMove(CA.active + (e.key === 'PageDown' ? 10 : -10)); }
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (CA.open) caPick(CA.active);
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      caClose();
-      q.blur();
-    }
-  });
-  // keep the focus in the box while a zone is clicked
-  $('c-area-list').addEventListener('mousedown', (e) => e.preventDefault());
-  $('c-area-list').addEventListener('click', (e) => { const it = e.target.closest('.ca-item'); if (it) caPick(Number(it.dataset.i)); });
-  $('c-area-list').addEventListener('mousemove', (e) => { const it = e.target.closest('.ca-item'); if (it && Number(it.dataset.i) !== CA.active) caMove(Number(it.dataset.i)); });
-  $('c-area-x').addEventListener('mousedown', (e) => e.preventDefault());
-  $('c-area-x').addEventListener('click', () => { caClose(); setAreaFilter(''); });
+function bindZoneCombos() {
+  AF = new ZoneCombo($('c-area-box'), { mark: true, onPick: () => { $('c-area-q').blur(); applyCountsFilter(); } });
+  S.addArea = new ZoneCombo($('e-area-box'), { onPick: () => $('e-qty').focus() });
+  S.mergeArea = new ZoneCombo($('m-area-box'), { onPick: () => $('m-qty').focus() });
 }
 
 function countsFiltered() {
@@ -823,8 +873,8 @@ function updateCountsInfo(shown) {
 function resetCountsFilters() {
   const reload = $('c-deleted').checked;
   $('c-search').value = '';
-  $('c-area').value = $('c-counter').value = '';
-  caLabel();
+  AF.set('');
+  $('c-counter').value = '';
   for (const id of ['c-dups', 'c-unknown', 'c-sales', 'c-edited', 'c-deleted']) $(id).checked = false;
   tables.counts.clearHeaderFilter();
   applyCountsFilter();
@@ -902,7 +952,8 @@ function openMerge() {
   const freq = {};
   sel.forEach((r) => (freq[r.area_id] = (freq[r.area_id] || 0) + 1));
   const best = Object.entries(freq).sort((a, b) => b[1] - a[1])[0][0];
-  $('m-area').innerHTML = S.areas.map((a) => `<option value="${a.id}" ${String(a.id) === best ? 'selected' : ''}>${esc(a.name)}${a.active ? '' : ' (inactive)'}</option>`).join('');
+  S.mergeArea.setItems(zoneItems(new Set(sel.map((r) => r.area_id))));
+  S.mergeArea.set(best === 'null' ? '' : best);
   $('m-qty').value = String(total).replace('.', ',');
   $('d-merge').returnValue = '';
   $('d-merge').showModal();
@@ -910,8 +961,9 @@ function openMerge() {
     if ($('d-merge').returnValue !== 'ok') return;
     const qty = parseNum($('m-qty').value);
     if (!Number.isFinite(qty)) return toast('Quantité invalide', 'bad');
+    if (!S.mergeArea.value) return toast('Choisissez une zone', 'bad');
     try {
-      const r = await api('/api/admin/counts/merge', { json: { ids: sel.map((x) => x.id), area_id: Number($('m-area').value), qty } });
+      const r = await api('/api/admin/counts/merge', { json: { ids: sel.map((x) => x.id), area_id: Number(S.mergeArea.value) || null, qty } });
       toast(`Regroupé dans la saisie #${r.id}`, 'good');
       await loadCounts();
       loadStats();
@@ -945,19 +997,23 @@ async function restoreSelected() {
 }
 
 async function openAdd(code = '') {
-  $('e-area').innerHTML = S.areas.filter((a) => a.active).map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('');
+  S.addArea.setItems(zoneItems());
   if (!S.products.length) { try { S.products = await api('/api/admin/products'); } catch {} }
   $('dl-products').innerHTML = S.products.length <= 3000
     ? S.products.filter((p) => p.active).map((p) => `<option value="${esc(p.code)}">${esc(p.designation)}</option>`).join('')
     : '';
   $('f-add').reset();
+  // the zone of the last entry added here, else the first zone
+  S.addArea.set(S.addArea.items.some((it) => it.v === S.lastAddArea) ? S.lastAddArea : S.addArea.items[0]?.v || '');
   $('e-counter').value = 'admin';
   if (code) { $('e-product').value = code; setTimeout(() => $('e-qty').focus(), 30); }
   $('d-add').returnValue = '';
   $('d-add').showModal();
   $('d-add').onclose = async () => {
     if ($('d-add').returnValue !== 'ok') return;
-    const json = { product: $('e-product').value.trim(), area_id: Number($('e-area').value), qty: parseNum($('e-qty').value), counter: $('e-counter').value, note: $('e-note').value };
+    if (!S.addArea.value) return toast('Choisissez une zone', 'bad');
+    S.lastAddArea = S.addArea.value;
+    const json = { product: $('e-product').value.trim(), area_id: Number(S.addArea.value), qty: parseNum($('e-qty').value), counter: $('e-counter').value, note: $('e-note').value };
     const add = async () => {
       const r = await api('/api/admin/counts', { json });
       toast(`Saisie #${r.id} ajoutée`, 'good');
@@ -1861,7 +1917,7 @@ function showCountsFor({ area, counter, text } = {}) {
     if (![...sel.options].some((o) => o.value === String(v))) sel.insertAdjacentHTML('beforeend', `<option value="${esc(v)}">${esc(v)}</option>`);
     sel.value = String(v);
   };
-  if (area !== undefined) { $('c-area').value = String(area); caLabel(); }
+  if (area !== undefined) AF.set(String(area));
   set($('c-counter'), counter);
   applyCountsFilter();
 }
@@ -2253,7 +2309,7 @@ function bind() {
   let st;
   $('c-search').addEventListener('input', () => { clearTimeout(st); st = setTimeout(applyCountsFilter, 200); });
   for (const id of ['c-dups', 'c-unknown', 'c-sales', 'c-edited', 'c-counter']) $(id).addEventListener('change', applyCountsFilter);
-  bindAreaFilter();
+  bindZoneCombos();
   $('c-reset').addEventListener('click', resetCountsFilters);
   // Column chooser (all tables).
   document.addEventListener('click', (e) => {

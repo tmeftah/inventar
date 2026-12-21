@@ -149,7 +149,7 @@
           </label>
           <div class="combo" id="c-area-box" title="Filtrer par zone (une zone comprend ses sous-zones)">
             <svg><use href="#i-areas"/></svg>
-            <input id="c-area-q" placeholder="Toutes les zones" autocomplete="off" spellcheck="false" role="combobox" aria-label="Filtrer par zone" aria-expanded="false" aria-controls="c-area-list" aria-autocomplete="list">
+            <input id="c-area-q" class="combo-q" placeholder="Toutes les zones" autocomplete="off" spellcheck="false" role="combobox" aria-label="Filtrer par zone" aria-expanded="false" aria-controls="c-area-list" aria-autocomplete="list">
             <button type="button" class="combo-x" id="c-area-x" title="Toutes les zones" hidden><svg><use href="#i-x"/></svg></button>
             <input type="hidden" id="c-area">
             <div class="combo-list" id="c-area-list" role="listbox" hidden></div>
@@ -427,8 +427,8 @@
     <form method="dialog" id="f-merge">
       <div class="d-head"><div class="k-ico"><svg><use href="#i-merge"/></svg></div><h3>Regrouper</h3></div>
       <p id="m-text"></p>
-      <label>Zone <select id="m-area"></select></label>
-      <label>Quantité <input id="m-qty" type="text" inputmode="decimal" required></label>
+      <div class="fld"><label for="m-area-q">Zone</label><div class="combo field" id="m-area-box"><input id="m-area-q" class="combo-q" placeholder="Rechercher une zone…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="m-area-list" aria-autocomplete="list"><svg class="combo-chev"><use href="#i-chev"/></svg><input type="hidden" id="m-area"><div class="combo-list" id="m-area-list" role="listbox" hidden></div></div></div>
+      <label>Quantité <input id="m-qty" autofocus type="text" inputmode="decimal" required></label>
       <p class="muted small">Les originaux restent restaurables.</p>
       <div class="row">
         <button class="btn primary" value="ok">Regrouper</button>
@@ -444,7 +444,7 @@
       <label>Code article ou code-barres <input id="e-product" required list="dl-products" autocomplete="off"></label>
       <datalist id="dl-products"></datalist>
       <div class="row2">
-        <label>Zone <select id="e-area"></select></label>
+        <div class="fld"><label for="e-area-q">Zone</label><div class="combo field" id="e-area-box"><input id="e-area-q" class="combo-q" placeholder="Rechercher une zone…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="e-area-list" aria-autocomplete="list"><svg class="combo-chev"><use href="#i-chev"/></svg><input type="hidden" id="e-area"><div class="combo-list" id="e-area-list" role="listbox" hidden></div></div></div>
         <label>Quantité <input id="e-qty" type="text" inputmode="decimal" required placeholder="négatif = vente"></label>
       </div>
       <div class="row2">

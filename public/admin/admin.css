@@ -411,7 +411,11 @@ dialog input, dialog select { width: 100%; }
 .combo-x { position: absolute; right: 6px; width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
 .combo-x:hover { background: var(--sunk); color: var(--text); }
 .combo-x svg { width: 14px; height: 14px; }
-.combo-list { position: absolute; top: calc(100% + 6px); left: 0; z-index: 60; width: max(100%, 360px); max-height: min(60vh, 440px); overflow: auto; padding: 6px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--sh-3); }
+.combo.field input { width: 100%; height: auto; padding: 9px 34px 9px 12px; font-weight: 400; font-size: inherit; box-shadow: none; }
+.combo.field input::placeholder { color: var(--faint); }
+.combo.field .combo-chev { left: auto; right: 11px; }
+.fld { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.combo-list { position: fixed; z-index: 60; overflow: auto; padding: 6px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--sh-3); }
 .ca-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; font-size: 13.5px; cursor: pointer; white-space: nowrap; }
 .ca-item .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ca-item.active { background: var(--hover); }
