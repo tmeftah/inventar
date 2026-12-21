@@ -900,13 +900,21 @@ const SUMMARY_COLS = {
     numCol('Saisies', 'entries', true),
     { title: 'Compteurs', field: 'counters', minWidth: 120, ...TXT },
   ],
+  // A zone's figures include its sub-zones; the totals add up only the outermost zones shown.
   area: () => [
-    { title: 'Zone', field: 'area', minWidth: 160, ...TXT },
+    {
+      title: 'Zone', field: 'area', minWidth: 180, ...TXT,
+      formatter: (c) => {
+        const n = c.getValue() ?? '', d = zoneDepth(n);
+        return `<span class="ztree" style="padding-left:${d * 20}px" title="${esc(n)}">${d ? '<i class="zbranch"></i>' : ''}${esc(d ? zoneLeaf(n) : n)}</span>`;
+      },
+    },
     { title: 'Code', field: 'area_code', width: 90, ...TXT },
-    numCol('Saisies', 'entries', true),
+    { ...numCol('Sous-zones', 'subzones'), width: 100, formatter: (c) => (c.getValue() ? num(c.getValue()) : '') },
+    numCol('Saisies', 'entries', treeSum('entries')),
     numCol('Articles', 'products'),
-    numCol('Qté totale', 'qty', true),
-    moneyCol('Valeur', 'value', true),
+    numCol('Qté totale', 'qty', treeSum('qty')),
+    moneyCol('Valeur', 'value', treeSum('value')),
     { title: 'Compteurs', field: 'counters', minWidth: 150, ...TXT },
     { title: 'Premier comptage', field: 'first_at', width: 150, formatter: (c) => dt(c.getValue()) },
     { title: 'Dernier comptage', field: 'last_at', width: 150, formatter: (c) => dt(c.getValue()) },
@@ -929,8 +937,19 @@ function diffFmt(c) {
   c.getElement().classList.toggle('pos', v > 0);
   return v === null || v === undefined ? '' : (v > 0 ? '+' : '') + num(v);
 }
+/**
+ * Column total of the zone view: a zone's row already holds its sub-zones, so only the rows
+ * whose parent is not shown are added up (no entry counted twice, whatever the filters).
+ */
+function treeSum(field) {
+  return (values, data) => {
+    const shown = new Set(data.map((r) => zoneKey(r.area)));
+    const outer = (r) => { const p = zoneKey(r.area).split('/'); for (let i = p.length - 1; i > 0; i--) if (shown.has(p.slice(0, i).join('/'))) return false; return true; };
+    return data.filter(outer).reduce((s, r) => s + (Number(r[field]) || 0), 0);
+  };
+}
 function numCol(title, field, sum) {
-  return { title, field, width: 108, hozAlign: 'right', sorter: 'number', formatter: (c) => num(c.getValue()), ...NUM_FILTER, ...(sum ? { bottomCalc: 'sum', bottomCalcFormatter: (c) => `<b>${num(c.getValue())}</b>` } : {}) };
+  return { title, field, width: 108, hozAlign: 'right', sorter: 'number', formatter: (c) => num(c.getValue()), ...NUM_FILTER, ...(sum ? { bottomCalc: typeof sum === 'function' ? sum : 'sum', bottomCalcFormatter: (c) => `<b>${num(c.getValue())}</b>` } : {}) };
 }
 /** Quantity sold during the count (negative entries); already deducted from « Compté (net) ». */
 function soldCol() {
@@ -940,7 +959,7 @@ function priceCol(title, field) {
   return { title, field, width: 105, hozAlign: 'right', sorter: 'number', formatter: (c) => price3(c.getValue()), ...NUM_FILTER };
 }
 function moneyCol(title, field, sum) {
-  return { title, field, width: 105, hozAlign: 'right', sorter: 'number', formatter: (c) => money(c.getValue()), ...NUM_FILTER, ...(sum ? { bottomCalc: 'sum', bottomCalcFormatter: (c) => `<b>${money(c.getValue())}</b>` } : {}) };
+  return { title, field, width: 105, hozAlign: 'right', sorter: 'number', formatter: (c) => money(c.getValue()), ...NUM_FILTER, ...(sum ? { bottomCalc: typeof sum === 'function' ? sum : 'sum', bottomCalcFormatter: (c) => `<b>${money(c.getValue())}</b>` } : {}) };
 }
 
 async function loadSummary() {

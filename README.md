@@ -142,7 +142,8 @@ A zone name can go into depth with `/`: `Réserve`, `Réserve / Allée 1`, `Rés
 - **Renaming** a parent renames its sub-zones too, and the product zones that name them. A zone cannot be moved into one of its own sub-zones.
 - **Plan 3D:** a parent's shape shows the figures of the whole branch (entries, products, counters, last entry). Its side card lists the sub-zones (green dot: counted in the last 10 minutes). In the product panel, a *Sous-zone* column and a menu narrow the list to one sub-zone. Sub-zones don't need shapes of their own: a sub-zone counts as placed when its parent has a shape. A sub-zone dropped on its parent's shape gets its own 6 × 4 m shape inside it, drawn and clicked on top. The parent's label then moves aside.
 - **Phone:** choosing a zone goes down level by level (*Toute la zone « Réserve »* or one of its sub-zones). The back button goes up a level. The search box finds zones at every level and shows their path.
-- **Counts:** the zone filter of a parent also shows the entries of its sub-zones. *Contrôle* per area stays per exact zone.
+- **Counts:** the zone filter of a parent also shows the entries of its sub-zones.
+- **Contrôle › Zone** and the *Avancement* cards: a parent's row adds up its whole branch (entries, products, quantity, value, counters, first and last count). The zones are shown as a tree, with the number of sub-zones. The totals at the bottom add up only the outermost zones shown, so no entry is counted twice, whatever the filters. The export has the same rows and, for each zone, its own figures without its sub-zones (*Saisies (zone seule)*, *Qté (zone seule)*): add those up in Excel, not the branch totals. *Article × Zone* stays per exact zone.
 
 ## Zone map (Plan 3D)
 

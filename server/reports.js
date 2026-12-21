@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import { db } from './db.js';
+import { areaIndex, treeSort } from './zones.js';
 
 // Counts of the inventory in progress: not deleted, not yet validated.
 const LIVE = 'c.deleted_at IS NULL AND c.inventory_id IS NULL';
@@ -34,18 +35,16 @@ const sql = {
     WHERE ${LIVE}
     GROUP BY c.area_id, COALESCE(c.product_id, 'b:' || c.barcode)
     ORDER BY a.sort, a.name COLLATE NOCASE, 2`,
-  area: `
-    SELECT a.id AS area_id, a.name AS area, a.code AS area_code, COUNT(c.id) AS entries,
-           COUNT(DISTINCT COALESCE(c.product_id, 'b:' || c.barcode)) AS products,
-           COALESCE(SUM(c.qty), 0) AS qty, COALESCE(SUM(c.qty * p.price), 0) AS value,
-           GROUP_CONCAT(DISTINCT c.counter) AS counters,
+  // per zone and product; the zone view adds up each zone with its sub-zones (areaSummary)
+  area_product: `
+    SELECT c.area_id, COALESCE(c.product_id, 'b:' || c.barcode) AS pk, COUNT(c.id) AS entries,
+           SUM(c.qty) AS qty, COALESCE(SUM(c.qty * p.price), 0) AS value, GROUP_CONCAT(DISTINCT c.counter) AS counters,
            MIN(c.counted_at) AS first_at, MAX(c.counted_at) AS last_at
-    FROM areas a
-    LEFT JOIN counts c   ON c.area_id = a.id AND ${LIVE}
+    FROM counts c
     LEFT JOIN products p ON p.id = c.product_id
-    GROUP BY a.id
-    HAVING (entries > 0 AND @mode <> 2) OR (entries = 0 AND a.active = 1 AND @mode <> 0)
-    ORDER BY a.sort, a.name COLLATE NOCASE`,
+    WHERE ${LIVE} AND c.area_id IS NOT NULL
+    GROUP BY c.area_id, pk`,
+  areas: 'SELECT id, name, code, sort, active FROM areas',
   counter: `
     SELECT c.counter, COUNT(c.id) AS entries,
            COUNT(DISTINCT COALESCE(c.product_id, 'b:' || c.barcode)) AS products,
@@ -80,9 +79,10 @@ const MODES = { counted: 0, all: 1, uncounted: 2 };
  * Only the product and area views know about uncounted rows; the others always show counted rows.
  */
 export function summary(by, { mode = 'counted', uncounted = false } = {}) {
-  const stmt = stmts[by];
-  if (!stmt || by === 'counts') throw Object.assign(new Error('Regroupement inconnu'), { statusCode: 400 });
   const m = MODES[uncounted && mode === 'counted' ? 'all' : mode] ?? 0;
+  if (by === 'area') return areaSummary(m);
+  const stmt = stmts[by];
+  if (!stmt || !SUMMARIES.has(by)) throw Object.assign(new Error('Regroupement inconnu'), { statusCode: 400 });
   const needsParam = sql[by].includes('@mode');
   const rows = needsParam ? stmt.all({ mode: m }) : stmt.all();
   for (const r of rows) {
@@ -90,6 +90,50 @@ export function summary(by, { mode = 'counted', uncounted = false } = {}) {
     if ('stock' in r) r.diff = r.stock === null ? null : round(r.qty - r.stock);
   }
   return rows;
+}
+
+const SUMMARIES = new Set(['product', 'product_area', 'counter']);
+
+/**
+ * One row per zone, in tree order. A zone's figures include its sub-zones ("Réserve" sums
+ * "Réserve / Allée 1"…); own_* are the zone's own figures, subzones the number of zones below it.
+ * Summing a column over all rows counts the sub-zones twice: add up own_* for that.
+ */
+function areaSummary(mode) {
+  const areas = treeSort(stmts.areas.all());
+  const idx = areaIndex(areas);
+  const byArea = new Map();
+  for (const r of stmts.area_product.all()) {
+    if (!byArea.has(r.area_id)) byArea.set(r.area_id, []);
+    byArea.get(r.area_id).push(r);
+  }
+  const out = [];
+  for (const a of areas) {
+    const ids = idx.subtree(a.id);
+    const products = new Set();
+    const counters = new Set();
+    const t = { entries: 0, qty: 0, value: 0, first_at: null, last_at: null };
+    const own = { entries: 0, qty: 0, value: 0 };
+    for (const id of ids) {
+      for (const r of byArea.get(id) || []) {
+        t.entries += r.entries; t.qty += r.qty; t.value += r.value;
+        if (id === a.id) { own.entries += r.entries; own.qty += r.qty; own.value += r.value; }
+        products.add(r.pk);
+        for (const c of String(r.counters ?? '').split(',')) if (c) counters.add(c);
+        if (!t.first_at || r.first_at < t.first_at) t.first_at = r.first_at;
+        if (!t.last_at || r.last_at > t.last_at) t.last_at = r.last_at;
+      }
+    }
+    const keep = t.entries > 0 ? mode !== MODES.uncounted : a.active === 1 && mode !== MODES.counted;
+    if (!keep) continue;
+    out.push({
+      area_id: a.id, area: a.name, area_code: a.code, entries: t.entries, products: products.size,
+      qty: round(t.qty), value: round(t.value, 2), counters: [...counters].join(',') || null,
+      first_at: t.first_at, last_at: t.last_at, subzones: ids.length - 1,
+      own_entries: own.entries, own_qty: round(own.qty), own_value: round(own.value, 2),
+    });
+  }
+  return out;
 }
 
 // Column definitions shared by the Excel and CSV exports.
@@ -105,8 +149,9 @@ const COLUMNS = {
     ['entries', 'Saisies', 9], ['counters', 'Compteurs', 25],
   ],
   area: [
-    ['area', 'Zone', 24], ['area_code', 'Code zone', 12], ['entries', 'Saisies', 9], ['products', 'Articles', 10],
-    ['qty', 'Qté totale', 12], ['value', 'Valeur', 12], ['counters', 'Compteurs', 30],
+    ['area', 'Zone', 24], ['area_code', 'Code zone', 12], ['subzones', 'Sous-zones', 10], ['entries', 'Saisies', 9], ['products', 'Articles', 10],
+    ['qty', 'Qté totale', 12], ['value', 'Valeur', 12], ['own_entries', 'Saisies (zone seule)', 12], ['own_qty', 'Qté (zone seule)', 12],
+    ['counters', 'Compteurs', 30],
     ['first_at', 'Premier comptage', 20], ['last_at', 'Dernier comptage', 20],
   ],
   counter: [
