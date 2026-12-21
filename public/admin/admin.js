@@ -979,7 +979,7 @@ async function openAdd(code = '') {
 
 // Auto-refresh, but never while the admin is selecting, editing or in a dialog.
 setInterval(() => {
-  if (S.tab === 'areas' && S.zoneView === 'board' && !document.hidden) { loadZoneBoard(); return; }
+  if (S.tab === 'areas' && S.zoneView === 'board' && !document.hidden) { loadZoneBoard({ quiet: true }); return; }
   if (S.tab === 'areas' && S.zoneView === 'map' && !document.hidden) { zmRefresh(); return; }
   if (S.tab !== 'counts' || !$('c-auto').checked || S.editing || document.hidden) return;
   if (selected().length || document.querySelector('dialog[open]')) return;
@@ -1897,7 +1897,22 @@ function zbFold(key) {
   if (g) { g.classList.toggle('folded', f.has(key)); g.querySelector('[data-fold]').setAttribute('aria-expanded', String(!f.has(key))); }
 }
 
-async function loadZoneBoard() {
+/**
+ * Bring the live element `o` in line with `n` (same markup, newer figures) by changing only what
+ * differs: no card is rebuilt, so nothing replays its entrance, hover stays and the bars slide.
+ */
+function morph(o, n) {
+  if (o.nodeType !== n.nodeType || o.nodeName !== n.nodeName) { o.replaceWith(n); return; }
+  if (o.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return; }
+  for (const a of [...o.attributes]) if (!n.hasAttribute(a.name)) o.removeAttribute(a.name);
+  for (const a of [...n.attributes]) if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+  const oc = [...o.childNodes], nc = [...n.childNodes];
+  nc.forEach((c, i) => (oc[i] ? morph(oc[i], c) : o.appendChild(c)));
+  for (let i = nc.length; i < oc.length; i++) oc[i].remove();
+}
+
+/** quiet: an automatic refresh, which updates the cards in place instead of drawing them again. */
+async function loadZoneBoard({ quiet = false } = {}) {
   try {
     const rows = await api('/api/admin/summary?by=area&mode=all'); // tree order, a zone's figures include its sub-zones
     const now = Date.now();
@@ -1984,8 +1999,14 @@ async function loadZoneBoard() {
             `<span class="zg-bar"><i style="width:${m.pct}%"></i></span></div>`, cards)
         : `<div class="zgrid">${cards}</div>`;
     }
-    $('zboard').innerHTML = html || '<div class="pal-empty">Aucune zone : créez-les dans « Gestion ».</div>';
-  } catch (e) { fail(e); }
+    html ||= '<div class="pal-empty">Aucune zone : créez-les dans « Gestion ».</div>';
+    const box = $('zboard');
+    box.classList.toggle('still', quiet);
+    if (!quiet || !box.firstChild) { box.innerHTML = html; return; }
+    const next = document.createElement('div');
+    next.innerHTML = html;
+    morph(box, Object.assign(next, { className: box.className, id: box.id }));
+  } catch (e) { if (!quiet) fail(e); }
 }
 
 function setZoneView(view) {
@@ -2202,7 +2223,7 @@ function bindNew() {
   $('dr-add').addEventListener('click', () => { const p = S.insp; $('drawer').close(); switchTab('counts'); openAdd(p.code); });
 
   $('z-view').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) setZoneView(b.dataset.view); });
-  $('z-refresh').addEventListener('click', (e) => { spinOnce(e.currentTarget); S.zoneView === 'board' ? loadZoneBoard() : S.zoneView === 'map' ? zmRefresh() : loadAreas(); });
+  $('z-refresh').addEventListener('click', (e) => { spinOnce(e.currentTarget); S.zoneView === 'board' ? loadZoneBoard({ quiet: true }) : S.zoneView === 'map' ? zmRefresh() : loadAreas(); });
   $('zboard').addEventListener('click', (e) => {
     const f = e.target.closest('[data-fold]');
     if (f) return zbFold(f.dataset.fold);

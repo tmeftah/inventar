@@ -602,6 +602,7 @@ dialog.drawer[open] { display: flex; animation: drawin .32s var(--ease); }
 .zc-foot .avs { display: flex; margin-right: auto; }
 .zc-foot .avs .av { width: 24px; height: 24px; border: 2px solid var(--card); margin-left: -6px; font-size: 10px; }
 .zc-foot .avs .av:first-child { margin-left: 0; }
+.zboard.still .zcard { animation: none; }
 .zcard.empty-z { opacity: .7; }
 .zcard.empty-z:hover { opacity: 1; }
 
