@@ -169,6 +169,30 @@ const migrations = [
   GROUP BY c.product_id, c.area_id
   HAVING ROUND(SUM(c.qty), 4) <> 0;
   `,
+  // 7: stock moved by the admin from one zone to another (e.g. a delivery from "Quai / Réception" to its
+  // shelf). A log that is never rewritten: a cancelled transfer stays, marked with cancelled_at.
+  // Names are copied so the log still reads right after a product or a zone is renamed or deleted.
+  `
+  CREATE TABLE transfers (
+    id           INTEGER PRIMARY KEY,
+    product_id   INTEGER REFERENCES products(id) ON DELETE SET NULL,
+    code         TEXT NOT NULL,
+    designation  TEXT NOT NULL DEFAULT '',
+    from_area_id INTEGER REFERENCES areas(id) ON DELETE SET NULL,
+    from_zone    TEXT,                       -- NULL: stock without a zone
+    to_area_id   INTEGER REFERENCES areas(id) ON DELETE SET NULL,
+    to_zone      TEXT NOT NULL,
+    qty          REAL NOT NULL,
+    from_before  REAL,                       -- stock of the source before the transfer
+    to_before    REAL,                       -- stock of the destination before the transfer (NULL: none)
+    note         TEXT NOT NULL DEFAULT '',
+    inventory_id INTEGER REFERENCES inventories(id) ON DELETE SET NULL, -- latest inventory when it was made
+    created_at   TEXT NOT NULL,
+    cancelled_at TEXT
+  );
+  CREATE INDEX idx_transfers_product ON transfers(product_id, id);
+  CREATE INDEX idx_transfers_inventory ON transfers(inventory_id);
+  `,
 ];
 
 function migrate() {

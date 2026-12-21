@@ -60,6 +60,7 @@
     <symbol id="i-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
     <symbol id="i-open" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+    <symbol id="i-move" viewBox="0 0 24 24"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></symbol>
     <symbol id="i-logo" viewBox="0 0 24 24"><path d="M5 6v12M8.5 6v12M11 6v12M14.5 6v12M17 6v12M19.5 6v12"/></symbol>
   </svg>
 
@@ -478,6 +479,26 @@
       <p class="error" id="n-err"></p>
       <div class="row">
         <button class="btn primary" value="ok">Ajouter</button>
+        <button class="btn" value="cancel" formnovalidate>Annuler</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Transférer du stock d'une zone à une autre (Articles) -->
+  <dialog id="d-transfer" class="d-transfer">
+    <form method="dialog" id="f-transfer">
+      <div class="d-head"><div class="k-ico"><svg><use href="#i-move"/></svg></div><div class="grow"><h3>Transférer du stock</h3><p class="muted small" id="t-product"></p></div></div>
+      <fieldset class="t-src" id="t-src"><legend>De</legend><div id="t-from"></div></fieldset>
+      <div class="fld"><label for="t-to-q">Vers</label><div class="combo field" id="t-to-box"><input id="t-to-q" class="combo-q" placeholder="Rechercher une zone…" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="t-to-list" aria-autocomplete="list"><svg class="combo-chev"><use href="#i-chev"/></svg><input type="hidden" id="t-to"><div class="combo-list" id="t-to-list" role="listbox" hidden></div></div></div>
+      <div class="row2">
+        <div class="fld"><label for="t-qty">Quantité</label><div class="t-qty"><input id="t-qty" type="text" inputmode="decimal" required autocomplete="off"><button type="button" class="btn small-btn" id="t-all" title="Tout le stock de la zone de départ">Tout</button></div></div>
+        <label>Note <input id="t-note" maxlength="300" placeholder="Bon de livraison, raison…" autocomplete="off"></label>
+      </div>
+      <div class="t-prev" id="t-prev" hidden></div>
+      <p class="muted small">Le stock total de l'article ne change pas. Le transfert est gardé dans l'historique de l'article et peut être annulé jusqu'au prochain inventaire.</p>
+      <p class="error" id="t-err"></p>
+      <div class="row">
+        <button class="btn primary" value="ok"><svg><use href="#i-move"/></svg>Transférer</button>
         <button class="btn" value="cancel" formnovalidate>Annuler</button>
       </div>
     </form>

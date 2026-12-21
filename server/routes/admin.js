@@ -19,6 +19,7 @@ import { readCsvBuffer, suggestMapping, inspectRows, parseNumber, cleanBarcodes,
 import { summary, buildWorkbook, summaryCsv } from '../reports.js';
 import inventoryRoutes from './inventory.js';
 import mapRoutes from './map.js';
+import transferRoutes, { productTransfers } from './transfers.js';
 import { areaIndex, ensureAreas, movedName, spellLikeParents, treeSort, zoneParts, SEP } from '../zones.js';
 
 const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -76,7 +77,8 @@ const q = {
   zoneStock: db.prepare(`
     SELECT z.area_id, a.name AS area, z.qty FROM zone_stock z JOIN areas a ON a.id = z.area_id
     WHERE z.product_id = ? ORDER BY z.qty DESC, a.sort, a.name COLLATE NOCASE`),
-  productRefs: db.prepare('SELECT COUNT(*) AS n FROM counts WHERE product_id = ?'),
+  // counts or transfers: the product is only hidden, so its history keeps pointing at it
+  productRefs: db.prepare('SELECT (SELECT COUNT(*) FROM counts WHERE product_id = @id) + (SELECT COUNT(*) FROM transfers WHERE product_id = @id) AS n'),
 
   stats: db.prepare(`
     SELECT
@@ -173,6 +175,7 @@ export default async function adminRoutes(app) {
 
     inventoryRoutes(adm);
     mapRoutes(adm);
+    transferRoutes(adm);
 
     // -------------------------------------------------------------- counts
     adm.get('/api/admin/counts', async (req) => (req.query.deleted === '1' ? q.countsAll.all() : q.counts.all()));
@@ -499,19 +502,20 @@ export default async function adminRoutes(app) {
     });
 
     // Stock of the product per zone; what the total holds beyond them is stock without a zone.
+    // transfers: its moves from zone to zone, latest first.
     adm.get('/api/admin/products/:id/stock', async (req, reply) => {
       const p = q.productById.get(Number(req.params.id));
       if (!p) return reply.code(404).send({ error: 'Introuvable' });
       const zones = q.zoneStock.all(p.id);
       const placed = zones.reduce((s, z) => s + z.qty, 0);
       const loose = p.stock === null ? null : Math.round((p.stock - placed) * 10000) / 10000;
-      return { stock: p.stock, zones, loose };
+      return { stock: p.stock, zones, loose, transfers: productTransfers(p.id) };
     });
 
     adm.delete('/api/admin/products/:id', async (req) => {
       const id = Number(req.params.id);
-      // Products with counts are only hidden, so history stays intact.
-      if (q.productRefs.get(id).n > 0) {
+      // Products with counts or transfers are only hidden, so history stays intact.
+      if (q.productRefs.get({ id }).n > 0) {
         db.prepare('UPDATE products SET active = 0, updated_at = ? WHERE id = ?').run(nowIso(), id);
         bumpProductsVersion();
         return { deactivated: true };

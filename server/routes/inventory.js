@@ -3,6 +3,7 @@ import { db, nowIso, backupTo } from '../db.js';
 import { config } from '../config.js';
 import { inventoryWorkbook, inventoryCsv } from '../reports.js';
 import { splitZones, cleanZones, zoneKey } from '../csv.js';
+import { transfersAfter } from './transfers.js';
 
 // Validating the count turns it into the current inventory. Stock is kept per zone (zone_stock, by exact
 // zone name: "A" and "A / Regal 20" are two zones); products.stock is the product's total.
@@ -16,7 +17,8 @@ import { splitZones, cleanZones, zoneKey } from '../csv.js';
 // - each counted product's zones (products.zone) become the zones that hold its stock, largest first,
 //   so the zone map shows it there afterwards (a product with no stock in any zone keeps its zones);
 // - the validated counts are tagged with the inventory and leave the count in progress.
-// The latest validation can be undone: stocks and zones go back to their old values and the counts come back.
+// The latest validation can be undone: stocks and zones go back to their old values and the counts come back
+// (not while stock moved by a transfer since is still in effect: see transfers.js).
 
 const OPEN = 'c.deleted_at IS NULL AND c.inventory_id IS NULL';
 const round = (n, d = 4) => (n === null || n === undefined ? null : Math.round(n * 10 ** d) / 10 ** d);
@@ -326,6 +328,13 @@ export default function inventoryRoutes(adm) {
     if (!inv) return reply.code(404).send({ error: 'Inventaire introuvable' });
     if (inv.id !== q.latestId.get().id) {
       return reply.code(409).send({ error: 'Seule la dernière validation peut être annulée' });
+    }
+    // its stocks were moved since: undoing would put back stocks that no longer match those moves
+    const moved = transfersAfter(inv.id);
+    if (moved) {
+      return reply.code(409).send({
+        error: `${moved} ${moved > 1 ? 'transferts de stock ont été faits' : 'transfert de stock a été fait'} après cette validation : annulez-les d'abord (panneau de l'article › Transferts).`,
+      });
     }
     const file = backupTo(path.join(config.backupDir, `before-undo-${stamp()}.db`));
     const res = db.transaction(() => {

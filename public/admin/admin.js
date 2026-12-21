@@ -857,6 +857,7 @@ function bindCombos() {
   S.addArea = new Combo($('e-area-box'), { onPick: () => $('e-qty').focus() });
   S.mergeArea = new Combo($('m-area-box'), { onPick: () => $('m-qty').focus() });
   S.productZone = new Combo($('n-zone-box'));
+  S.transferTo = new Combo($('t-to-box'), { onPick: () => { transferPreview(); $('t-qty').focus(); } });
 }
 
 function countsFiltered() {
@@ -1576,6 +1577,7 @@ function zonePanel(p) {
   const el = document.createElement('div');
   el.className = 'zpanel';
   const n = p.zrows.filter((z) => !z.loose).length;
+  const find = zoneFinder();
   const items = p.zrows.map((z) => {
     const share = p.stock > 0 && z.stock > 0 ? Math.min(1, z.stock / p.stock) : 0;
     const tags = [];
@@ -1584,13 +1586,140 @@ function zonePanel(p) {
     const name = z.loose
       ? `<span class="zp-zone loose" title="Stock venu de l'import, sans zone connue : remplacé par le comptage">${icon('areas')}<span>Sans zone</span></span>`
       : `<span class="zp-zone" title="${esc(z.zone)}">${icon('areas')}<span>${zoneLabel(z.zone)}</span></span>`;
+    // stock in a zone (or without a zone) can be moved to another zone, between counts
+    const area = z.loose ? null : find(z.zone);
+    const act = z.stock > 0 && (z.loose || area)
+      ? `<button type="button" class="zp-act" data-from="${z.loose ? '' : area.id}"${p.entries ? ' disabled' : ''} title="${p.entries ? 'En cours de comptage : transférer après la validation' : 'Transférer vers une autre zone'}">${icon('move')}</button>`
+      : '<span></span>';
     return `<div class="zp-item"><span class="zp-name">${name}${tags.join('')}</span>` +
       `<span class="zp-bar${share ? '' : ' empty'}">${share ? `<i style="width:${share * 100}%"></i>` : ''}</span>` +
       `<b class="zp-qty${z.stock === null ? ' none' : ''}">${z.stock === null ? '—' : num(z.stock)}</b>` +
-      `<span class="zp-pct">${share ? Math.round(share * 100) + ' %' : ''}</span></div>`;
+      `<span class="zp-pct">${share ? Math.round(share * 100) + ' %' : ''}</span>${act}</div>`;
   }).join('');
-  el.innerHTML = `<div class="zp-head"><span>${n} zones</span><span></span><span>Stock</span><span>Part</span></div><div class="zp-list">${items}</div>`;
+  el.innerHTML = `<div class="zp-head"><span>${n} zones</span><span></span><span>Stock</span><span>Part</span><span></span></div><div class="zp-list">${items}</div>`;
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('.zp-act');
+    if (b && !b.disabled) openTransfer(p.id, b.dataset.from);
+  });
   return el;
+}
+
+// ---------------------------------------------------------------- transfers
+// The admin moves stock of a product from one zone to another between counts (a delivery left on
+// "Quai / Réception" during the count, put away on its shelf after the validation). The total does not
+// change. Each transfer stays in the product's history; it can be cancelled until the next inventory.
+const TR = { p: null, sources: [], held: new Map() };
+const srcKey = (id) => (id === null || id === undefined ? '' : String(id));
+const r4 = (n) => Math.round(n * 10000) / 10000;
+const trSource = () => TR.sources.find((x) => srcKey(x.id) === (document.querySelector('input[name="t-from"]:checked')?.value ?? null));
+
+/** from: the source to select, an area id or '' for stock without a zone. */
+async function openTransfer(id, from) {
+  try { await ensureProducts(); } catch (e) { return fail(e); }
+  const p = S.products.find((x) => x.id === id);
+  if (!p) return toast('Article introuvable', 'bad');
+  if (p.entries) return toast(`${p.code} est en cours de comptage : validez d'abord le comptage (Inventaire), puis transférez`, 'bad');
+  let st;
+  try { st = await api(`/api/admin/products/${id}/stock`); } catch (e) { return fail(e); }
+  const sources = st.zones.filter((z) => z.qty > 0).map((z) => ({ id: z.area_id, name: z.area, qty: z.qty }));
+  if (st.loose > 0) sources.push({ id: null, name: 'Sans zone', qty: st.loose });
+  if (!sources.length) return toast(`${p.code} n'a pas de stock à transférer`, 'bad');
+  Object.assign(TR, { p, sources, held: new Map(st.zones.map((z) => [z.area_id, z.qty])) });
+
+  $('t-product').innerHTML = `<span class="code">${esc(p.code)}</span> ${esc(p.designation || '')}`;
+  $('t-from').innerHTML = sources.map((x) =>
+    `<label><input type="radio" name="t-from" value="${srcKey(x.id)}">` +
+    (x.id === null
+      ? `<span class="zp-zone loose" title="Stock sans zone connue (import)">${icon('areas')}<span>Sans zone</span></span>`
+      : `<span class="zp-zone" title="${esc(x.name)}">${icon('areas')}<span>${zoneLabel(x.name)}</span></span>`) +
+    `<b>${num(x.qty)}</b></label>`).join('');
+  const first = (from !== undefined && sources.find((x) => srcKey(x.id) === String(from))) || sources[0];
+  document.querySelector(`input[name="t-from"][value="${srcKey(first.id)}"]`).checked = true;
+  $('t-note').value = '';
+  $('t-err').textContent = '';
+  transferFrom(true);
+
+  const d = $('d-transfer');
+  $('f-transfer').onsubmit = async (e) => {
+    if (e.submitter?.value !== 'ok') return;
+    e.preventDefault();
+    $('t-err').textContent = '';
+    const src = trSource();
+    const to = $('t-to').value;
+    if (!to) { $('t-err').textContent = 'Choisissez la zone d\'arrivée'; return $('t-to-q').focus(); }
+    try {
+      const { transfer: t } = await api(`/api/admin/products/${p.id}/transfers`, { json: { from: src.id, to: Number(to), qty: $('t-qty').value, note: $('t-note').value } });
+      d.close('ok');
+      toast(`${num(t.qty)} × ${p.code} : ${t.from_zone || 'Sans zone'} → ${t.to_zone}`, 'good');
+      afterStockMove(p.id);
+    } catch (err) { $('t-err').textContent = err.message; }
+  };
+  d.returnValue = '';
+  d.showModal();
+  const q = $('t-qty');
+  q.focus();
+  q.select();
+}
+
+/** A source was picked: the destinations are the other zones, the quantity all its stock. */
+function transferFrom(first = false) {
+  const src = trSource();
+  if (!src) return;
+  const keep = $('t-to').value;
+  S.transferTo.setItems(zoneItems().filter((it) => it.v !== srcKey(src.id)));
+  // the first time, the other zone holding the most stock (e.g. the shelf of a delivery left on the dock)
+  if (first || keep === srcKey(src.id)) {
+    const other = TR.sources.filter((x) => x.id !== null && x.id !== src.id).sort((a, b) => b.qty - a.qty)[0];
+    S.transferTo.set(other ? String(other.id) : '');
+  }
+  $('t-qty').value = String(src.qty).replace('.', ',');
+  transferPreview();
+}
+
+/** Before → after of both zones, under the form. */
+function transferPreview() {
+  const box = $('t-prev');
+  const src = trSource();
+  const to = $('t-to').value;
+  const qty = parseNum($('t-qty').value);
+  const ok = src && to && qty > 0;
+  box.hidden = !ok;
+  if (!ok) return;
+  const toName = S.areas.find((a) => String(a.id) === to)?.name || '';
+  const toBefore = TR.held.get(Number(to)) || 0;
+  const over = qty > src.qty + 1e-9;
+  box.classList.toggle('over', over);
+  const side = (label, name, was, now) =>
+    `<div class="tp-z"><small title="${esc(name)}">${label} · ${esc(name)}</small><b><span class="was">${num(was)}</span>${icon('chev')}${num(now)}</b></div>`;
+  box.innerHTML = side('De', src.name, src.qty, r4(src.qty - qty)) +
+    `<div class="tp-mid">${icon('move')}<b>${num(qty)}</b></div>` +
+    side('Vers', toName, toBefore, r4(toBefore + qty)) +
+    (over ? `<p class="tp-err">${esc(src.name)} n'a que ${num(src.qty)} en stock</p>` : '');
+}
+
+/** After a transfer or its cancelling: the product's row, its panel and the zone map follow. */
+async function afterStockMove(id) {
+  try {
+    S.products = await api('/api/admin/products');
+    const p = S.products.find((x) => x.id === id);
+    const row = tables.products?.getRow(id);
+    if (p && row) {
+      await row.update({ ...p, zrows: productZoneRows(p) || undefined });
+      row.reformat();
+    }
+    if (typeof ZM !== 'undefined') ZM.loaded = false;
+    if ($('drawer').open && S.insp?.id === id) openInspector(id);
+  } catch (e) { fail(e); }
+}
+
+async function cancelTransfer(t) {
+  const back = `${num(t.qty)} ${pl(t.qty, 'retourne', 'retournent')} de ${t.to_zone} vers ${t.from_zone || 'Sans zone'}. Le transfert reste dans l'historique, marqué annulé.`;
+  if (!(await ask(back, 'Remettre le stock', 'Annuler ce transfert ?', { danger: false }))) return;
+  try {
+    await api(`/api/admin/transfers/${t.id}/cancel`, { json: {} });
+    toast('Transfert annulé', 'good');
+    afterStockMove(t.product_id);
+  } catch (e) { fail(e); }
 }
 
 async function loadProducts() {
@@ -1647,7 +1776,18 @@ async function buildProductsTable() {
       { title: 'Prix', field: 'price', width: 100, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable', formatter: (c) => price3(c.getValue()), ...NUM_FILTER },
       { title: 'Unité', field: 'unit', width: 92, editor: 'input', cssClass: 'editable', headerFilter: 'input' },
       // read-only: the stock only changes by validating a count (Inventaire)
-      { title: 'Stock', field: 'stock', width: 110, hozAlign: 'right', sorter: 'number', headerTooltip: 'Change seulement par la validation d\'un comptage (Inventaire)', formatter: (c) => num(c.getValue()), ...NUM_FILTER },
+      // with a button to move its stock to another zone (it moves with the column)
+      {
+        title: 'Stock', field: 'stock', width: 120, hozAlign: 'right', sorter: 'number', ...NUM_FILTER,
+        headerTooltip: 'Change seulement par la validation d\'un comptage (Inventaire), ou par un transfert d\'une zone à une autre',
+        formatter: (c) => {
+          const v = c.getValue();
+          if (!(v > 0)) return num(v);
+          const busy = c.getRow().getData().entries > 0;
+          return `<button type="button" class="st-move"${busy ? ' disabled' : ''} title="${busy ? 'En cours de comptage : transférer après la validation' : 'Transférer vers une autre zone'}">${icon('move')}</button>${num(v)}`;
+        },
+        cellClick: (e, cell) => { const b = e.target.closest('.st-move'); if (b && !b.disabled) openTransfer(cell.getRow().getData().id); },
+      },
       {
         title: 'Zones', field: 'zone', width: 190, headerFilter: 'input', cssClass: 'editable',
         headerTooltip: 'Zones où l\'article est rangé (double-clic pour choisir, plusieurs possibles). Mises à jour à la validation de l\'inventaire d\'après les zones de comptage. L\'article apparaît dans ces zones sur le plan 3D.',
@@ -2298,6 +2438,9 @@ async function openInspector(ref) {
   for (const z of st?.zones || []) zrow(z.area).stock = z.qty;
   if (st?.loose) zrow('(sans zone)').stock = st.loose;
   const showStock = !!(st && (st.zones.length || st.loose));
+  const movable = !!(st && (st.zones.some((z) => z.qty > 0) || st.loose > 0));
+  const trs = st?.transfers || [];
+  S.inspTransfers = trs;
   const zmax = Math.max(1, ...[...zoneRows.values()].map((z) => Math.max(Math.abs(z.qty || 0), Math.abs(z.stock || 0))));
   const zsize = (v) => Math.max(Math.abs(v.qty || 0), Math.abs(v.stock || 0));
 
@@ -2312,7 +2455,8 @@ async function openInspector(ref) {
       `<div class="dr-stat"><b>${counters.size}</b><small>${pl(counters.size, 'compteur', 'compteurs')}</small></div>` +
     `</div>` +
     (zoneRows.size
-      ? `<div class="dr-sec"><h4>Par zone</h4>` +
+      ? `<div class="dr-sec"><h4 class="sec-head">Par zone` +
+        (movable ? `<button type="button" class="link dr-move" title="${p.entries ? 'En cours de comptage : transférer après la validation' : 'Déplacer du stock vers une autre zone'}">${icon('move')}Transférer</button>` : '') + `</h4>` +
         (showStock ? `<div class="zbar stock head"><span></span><span></span><small>Compté</small><small title="Stock de l'article dans la zone, d'après les inventaires validés. « (sans zone) » : stock venu de l'import ou saisi dans Articles, sans zone connue.">Stock zone</small></div>` : '') +
         [...zoneRows].sort((a, b) => zsize(b[1]) - zsize(a[1])).map(([z, v]) =>
           `<div class="zbar${showStock ? ' stock' : ''}"><span title="${esc(z)}">${esc(z)}</span>` +
@@ -2321,6 +2465,16 @@ async function openInspector(ref) {
           `<b>${v.n ? num(v.qty) : '<small class="muted">—</small>'}</b>` +
           (showStock ? `<b class="muted">${v.stock === null ? '' : num(v.stock)}</b>` : '') + `</div>`).join('') +
         `</div>`
+      : '') +
+    (trs.length
+      ? `<div class="dr-sec"><h4>Transferts</h4><div class="tl">${trs.slice(0, 30).map((t) =>
+          `<div class="tl-item tr${t.cancelled_at ? ' off' : ''}"><span class="tr-ico">${icon('move')}</span>` +
+          `<div><b>${esc(t.from_zone || 'Sans zone')} <span class="tr-to">→</span> ${esc(t.to_zone)}</b>` +
+          `<small>${dt(t.created_at)}${t.note ? ' · ' + esc(t.note) : ''}${t.cancelled_at ? ` · <span class="tr-off">annulé le ${dt(t.cancelled_at)}</span>` : ''}</small></div>` +
+          `<span class="q" title="${t.cancelled_at ? 'Annulé' : `${esc(t.from_zone || 'Sans zone')} : ${num(t.from_before)} → ${num(r4(t.from_before - t.qty))} · ${esc(t.to_zone)} : ${num(t.to_before || 0)} → ${num(r4((t.to_before || 0) + t.qty))}`}">${num(t.qty)}</span>` +
+          (t.can_cancel ? `<button type="button" class="link tr-cancel" data-id="${t.id}" title="Remettre le stock dans ${esc(t.from_zone || 'Sans zone')}">Annuler</button>` : '<span></span>') +
+          `</div>`).join('')}</div>` +
+        (trs.length > 30 ? `<p class="muted small">… et ${trs.length - 30} autres transferts</p>` : '') + `</div>`
       : '') +
     `<div class="dr-sec"><h4>Historique</h4>` +
     (rows.length
@@ -2473,6 +2627,14 @@ function bindNew() {
     switchTab('products');
   });
   $('dr-add').addEventListener('click', () => { const p = S.insp; $('drawer').close(); switchTab('counts'); openAdd(p.code); });
+  $('dr-body').addEventListener('click', (e) => {
+    if (e.target.closest('.dr-move')) return openTransfer(S.insp.id);
+    const c = e.target.closest('.tr-cancel');
+    if (c) cancelTransfer(S.inspTransfers.find((t) => t.id === Number(c.dataset.id)));
+  });
+  $('t-from').addEventListener('change', () => transferFrom());
+  $('t-qty').addEventListener('input', transferPreview);
+  $('t-all').addEventListener('click', () => { const src = trSource(); if (src) { $('t-qty').value = String(src.qty).replace('.', ','); transferPreview(); } });
 
   $('z-view').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) setZoneView(b.dataset.view); });
   $('z-refresh').addEventListener('click', (e) => { spinOnce(e.currentTarget); S.zoneView === 'board' ? loadZoneBoard({ quiet: true }) : S.zoneView === 'map' ? zmRefresh() : loadAreas(); });
