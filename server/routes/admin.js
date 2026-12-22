@@ -27,7 +27,7 @@ const ids = (v) => (Array.isArray(v) ? v.map(Number).filter((n) => Number.isInte
 
 const COUNT_SELECT = `
   SELECT c.id, c.counted_at, c.received_at, c.counter, c.area_id, a.name AS area,
-         c.product_id, p.code, p.designation, p.barcode AS product_barcode, c.barcode AS scanned,
+         c.product_id, p.code, p.designation, p.barcode AS product_barcode, p.supplier_code, c.barcode AS scanned,
          c.qty, p.price, p.unit, c.note, c.edited, c.device, c.deleted_at, c.merged_into, c.inventory_id
   FROM counts c
   LEFT JOIN products p ON p.id = c.product_id

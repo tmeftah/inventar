@@ -7,7 +7,7 @@ const LIVE = 'c.deleted_at IS NULL AND c.inventory_id IS NULL';
 
 const sql = {
   product: `
-    SELECT p.id AS product_id, p.code, p.designation, p.barcode, p.unit, p.price, p.stock,
+    SELECT p.id AS product_id, p.code, p.designation, p.barcode, p.supplier_code, p.unit, p.price, p.stock,
            COALESCE(SUM(c.qty), 0) AS qty, COALESCE(-SUM(MIN(c.qty, 0)), 0) AS sold, COUNT(c.id) AS entries,
            COUNT(DISTINCT c.area_id) AS areas, GROUP_CONCAT(DISTINCT a.name) AS area_names,
            GROUP_CONCAT(DISTINCT c.counter) AS counters, p.active
@@ -17,7 +17,7 @@ const sql = {
     GROUP BY p.id
     HAVING (entries > 0 AND @mode <> 2) OR (entries = 0 AND @mode <> 0)
     UNION ALL
-    SELECT NULL, '(inconnu)', 'Code-barres inconnu', c.barcode, '', NULL, NULL,
+    SELECT NULL, '(inconnu)', 'Code-barres inconnu', c.barcode, '', '', NULL, NULL,
            SUM(c.qty), -SUM(MIN(c.qty, 0)), COUNT(c.id), COUNT(DISTINCT c.area_id), GROUP_CONCAT(DISTINCT a.name),
            GROUP_CONCAT(DISTINCT c.counter), 1
     FROM counts c LEFT JOIN areas a ON a.id = c.area_id
@@ -27,7 +27,7 @@ const sql = {
   product_area: `
     SELECT a.name AS area, COALESCE(p.code, '(inconnu)') AS code,
            COALESCE(p.designation, 'Code-barres inconnu') AS designation,
-           COALESCE(p.barcode, c.barcode) AS barcode, p.unit, p.price,
+           COALESCE(p.barcode, c.barcode) AS barcode, p.supplier_code, p.unit, p.price,
            SUM(c.qty) AS qty, -SUM(MIN(c.qty, 0)) AS sold, COUNT(c.id) AS entries, GROUP_CONCAT(DISTINCT c.counter) AS counters,
            -- expected in this zone; unknown when none of the product's stock has a zone
            CASE WHEN c.area_id IS NOT NULL AND EXISTS (SELECT 1 FROM zone_stock z2 WHERE z2.product_id = c.product_id)
@@ -63,7 +63,7 @@ const sql = {
     ORDER BY c.counter COLLATE NOCASE`,
   counts: `
     SELECT c.id, c.counted_at, c.counter, a.name AS area, COALESCE(p.code, '(inconnu)') AS code,
-           p.designation, COALESCE(NULLIF(c.barcode, ''), p.barcode) AS barcode, c.qty, p.unit, p.price,
+           p.designation, COALESCE(NULLIF(c.barcode, ''), p.barcode) AS barcode, p.supplier_code, c.qty, p.unit, p.price,
            c.qty * p.price AS value, c.note
     FROM counts c
     LEFT JOIN products p ON p.id = c.product_id
@@ -148,12 +148,12 @@ function areaSummary(mode) {
 // Column definitions shared by the Excel and CSV exports.
 const COLUMNS = {
   product: [
-    ['code', 'Code', 16], ['designation', 'Désignation', 40], ['barcode', 'Code-barres', 18], ['unit', 'Unité', 8],
-    ['qty', 'Compté (net)', 11], ['sold', 'Ventes', 9], ['stock', 'Attendu', 11], ['diff', 'Écart', 11], ['price', 'Prix', 10],
+    ['code', 'Code', 16], ['designation', 'Désignation', 40], ['barcode', 'Code-barres', 18], ['supplier_code', 'Code fournisseur', 18],
+    ['unit', 'Unité', 8], ['qty', 'Compté (net)', 11], ['sold', 'Ventes', 9], ['stock', 'Attendu', 11], ['diff', 'Écart', 11], ['price', 'Prix', 10],
     ['value', 'Valeur', 12], ['entries', 'Saisies', 9], ['area_names', 'Zones', 30], ['counters', 'Compteurs', 25],
   ],
   product_area: [
-    ['area', 'Zone', 20], ['code', 'Code', 16], ['designation', 'Désignation', 40], ['barcode', 'Code-barres', 18],
+    ['area', 'Zone', 20], ['code', 'Code', 16], ['designation', 'Désignation', 40], ['barcode', 'Code-barres', 18], ['supplier_code', 'Code fournisseur', 18],
     ['unit', 'Unité', 8], ['qty', 'Compté (net)', 11], ['sold', 'Ventes', 9], ['stock', 'Attendu (zone)', 11], ['diff', 'Écart', 11],
     ['price', 'Prix', 10], ['value', 'Valeur', 12], ['entries', 'Saisies', 9], ['counters', 'Compteurs', 25],
   ],
@@ -169,7 +169,7 @@ const COLUMNS = {
   ],
   counts: [
     ['id', '#', 8], ['counted_at', 'Date', 20], ['counter', 'Compteur', 18], ['area', 'Zone', 18], ['code', 'Code', 16],
-    ['designation', 'Désignation', 40], ['barcode', 'Code-barres', 18], ['qty', 'Qté', 10], ['unit', 'Unité', 8],
+    ['designation', 'Désignation', 40], ['barcode', 'Code-barres', 18], ['supplier_code', 'Code fournisseur', 18], ['qty', 'Qté', 10], ['unit', 'Unité', 8],
     ['price', 'Prix', 10], ['value', 'Valeur', 12], ['note', 'Note', 30],
   ],
 };
@@ -227,8 +227,8 @@ export function summaryCsv(by, opts) {
 
 // ------------------------------------------------------- validated inventory
 const INVENTORY_COLUMNS = [
-  ['code', 'Code', 16], ['designation', 'Désignation', 40], ['barcode', 'Code-barres', 18], ['unit', 'Unité', 8],
-  ['zone', 'Zones', 24], ['stock', 'Stock', 11], ['price', 'Prix', 10], ['value', 'Valeur', 12], ['counted', 'Compté', 8],
+  ['code', 'Code', 16], ['designation', 'Désignation', 40], ['barcode', 'Code-barres', 18], ['supplier_code', 'Code fournisseur', 18],
+  ['unit', 'Unité', 8], ['zone', 'Zones', 24], ['stock', 'Stock', 11], ['price', 'Prix', 10], ['value', 'Valeur', 12], ['counted', 'Compté', 8],
   ['qty', 'Compté (net)', 11], ['sold', 'Ventes', 9], ['prev_stock', 'Stock avant', 11], ['diff', 'Écart', 11],
   ['entries', 'Saisies', 9],
 ];

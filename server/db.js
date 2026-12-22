@@ -197,6 +197,12 @@ const migrations = [
   `
   ALTER TABLE products ADD COLUMN supplier_code TEXT NOT NULL DEFAULT '';
   `,
+  // 9: the supplier code copied into the lines of a validated inventory, like the other product data.
+  // Older inventories take the product's current one (nothing else is known).
+  `
+  ALTER TABLE inventory_lines ADD COLUMN supplier_code TEXT NOT NULL DEFAULT '';
+  UPDATE inventory_lines SET supplier_code = COALESCE((SELECT p.supplier_code FROM products p WHERE p.id = inventory_lines.product_id), '');
+  `,
 ];
 
 function migrate() {

@@ -26,7 +26,7 @@ const round = (n, d = 4) => (n === null || n === undefined ? null : Math.round(n
 const q = {
   // Every active product, plus inactive ones that were counted anyway.
   totals: db.prepare(`
-    SELECT p.id, p.code, p.designation, p.barcode, p.unit, p.price, p.stock, p.zone,
+    SELECT p.id, p.code, p.designation, p.barcode, p.supplier_code, p.unit, p.price, p.stock, p.zone,
            COUNT(c.id) AS entries, COALESCE(SUM(c.qty), 0) AS qty, COALESCE(-SUM(MIN(c.qty, 0)), 0) AS sold
     FROM products p
     LEFT JOIN counts c ON c.product_id = p.id AND ${OPEN}
@@ -71,8 +71,8 @@ const q = {
   insertInventory: db.prepare(`
     INSERT INTO inventories (name, validated_at, uncounted, backup) VALUES (@name, @validated_at, @uncounted, @backup)`),
   insertLine: db.prepare(`
-    INSERT INTO inventory_lines (inventory_id, product_id, code, designation, barcode, unit, price, counted, qty, sold, entries, prev_stock, stock, prev_zone, zone)
-    VALUES (@inventory_id, @product_id, @code, @designation, @barcode, @unit, @price, @counted, @qty, @sold, @entries, @prev_stock, @stock, @prev_zone, @zone)`),
+    INSERT INTO inventory_lines (inventory_id, product_id, code, designation, barcode, supplier_code, unit, price, counted, qty, sold, entries, prev_stock, stock, prev_zone, zone)
+    VALUES (@inventory_id, @product_id, @code, @designation, @barcode, @supplier_code, @unit, @price, @counted, @qty, @sold, @entries, @prev_stock, @stock, @prev_zone, @zone)`),
   setStock: db.prepare('UPDATE products SET stock = ?, updated_at = ? WHERE id = ?'),
   setZone: db.prepare('UPDATE products SET zone = ?, updated_at = ? WHERE id = ?'),
   tagCounts: db.prepare('UPDATE counts SET inventory_id = ? WHERE inventory_id IS NULL'),
@@ -276,6 +276,7 @@ export default function inventoryRoutes(adm) {
           code: r.code,
           designation: r.designation,
           barcode: r.barcode,
+          supplier_code: r.supplier_code,
           unit: r.unit,
           price: r.price,
           counted: isCounted ? 1 : 0,

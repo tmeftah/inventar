@@ -148,13 +148,16 @@ function tickBox(cell) {
 /** Keep a row's tick box in step with its selection (Maj+tick, header box, Échap…). */
 const syncTick = (row) => { const box = row.getElement().querySelector('.sel-col input'); if (box) box.checked = row.isSelected(); };
 
+/** Code fournisseur, read-only (edited in Articles). */
+const supplierCol = () => ({ title: 'Code fournisseur', field: 'supplier_code', width: 150, headerTooltip: 'Référence de l\'article chez le fournisseur (modifiable dans Articles)', formatter: (c) => `<span class="code">${esc(c.getValue() || '')}</span>`, headerFilter: 'input' });
+
 // ------------------------------------------------------- column chooser
 // Hidden/visible columns and their order are remembered per table (and per summary view) in this browser.
 // Columns move by dragging their header, or in the « Colonnes » menu.
 const DEFAULT_HIDDEN = { counts: ['received_at', 'device'], products: ['updated_at'], inventory: ['barcode'] };
 // Default order where it differs from the definitions: in Comptages, what was counted comes first.
 const DEFAULT_ORDER = {
-  counts: ['id', 'code', 'designation', 'qty', 'area', 'counter', 'counted_at', '_barcode', 'price', '_value', 'note', 'received_at', 'device'],
+  counts: ['id', 'code', 'designation', 'qty', 'area', 'counter', 'counted_at', '_barcode', 'supplier_code', 'price', '_value', 'note', 'received_at', 'device'],
 };
 const BASE_ORDER = {}; // key -> fields in the default order, used by « Réinitialiser »
 function colOrder(key) {
@@ -703,6 +706,7 @@ async function buildCountsTable() {
         },
       },
       { title: 'Code-barres', field: '_barcode', width: 124, headerFilter: 'input', formatter: (c) => `<span class="code">${esc(c.getValue())}</span>` },
+      supplierCol(),
       {
         // Quantity, unit and the duplicate count in one cell.
         title: 'Qté', field: 'qty', width: 140, hozAlign: 'right', sorter: 'number', editor: 'input', cssClass: 'editable',
@@ -1056,7 +1060,7 @@ function applyCountsFilter() {
     if (area && (area === 'none' ? r.area_id !== null : areaIds ? !areaIds.has(r.area_id) : String(r.area_id) !== area)) return false;
     if (counter && r.counter !== counter) return false;
     if (q.length) {
-      const h = hay(r, [r.id, r.counter, r.area, r.code, r.designation, r._barcode, r.note]);
+      const h = hay(r, [r.id, r.counter, r.area, r.code, r.designation, r._barcode, r.supplier_code, r.note]);
       for (const test of q) if (!test(h)) return false;
     }
     return true;
@@ -1205,6 +1209,7 @@ const SUMMARY_COLS = {
     { title: 'Code', field: 'code', width: 130, formatter: (c) => `<span class="code">${esc(c.getValue() ?? '')}</span>`, ...TXT },
     { title: 'Désignation', field: 'designation', minWidth: 200, ...TXT },
     { title: 'Code-barres', field: 'barcode', width: 140, formatter: (c) => `<span class="code">${esc(c.getValue() ?? '')}</span>`, ...TXT },
+    supplierCol(),
     { title: 'Unité', field: 'unit', width: 92, ...TXT },
     numCol('Compté (net)', 'qty', true),
     soldCol(),
@@ -1221,6 +1226,7 @@ const SUMMARY_COLS = {
     { title: 'Code', field: 'code', width: 130, ...TXT },
     { title: 'Désignation', field: 'designation', minWidth: 200, ...TXT },
     { title: 'Code-barres', field: 'barcode', width: 140, ...TXT },
+    supplierCol(),
     { title: 'Unité', field: 'unit', width: 92, ...TXT },
     numCol('Compté (net)', 'qty', true),
     soldCol(),
@@ -1446,6 +1452,7 @@ function inventoryCols() {
     },
     { title: 'Désignation', field: 'designation', minWidth: 170, ...TXT },
     { title: 'Code-barres', field: 'barcode', width: 140, formatter: (c) => `<span class="code">${esc((c.getValue() || '').replace(/\|/g, ' · '))}</span>`, ...TXT },
+    supplierCol(),
     { title: 'Unité', field: 'unit', width: 84, ...TXT },
     { title: 'Zones', field: 'zone', width: 170, headerTooltip: 'Zones de l\'article après cette validation (celles qui ont son stock). La flèche à côté du code ouvre le stock par zone.', formatter: (c) => zoneChips(c.getValue()), ...TXT },
     { ...numCol('Stock', 'stock', true), cssClass: 'inv-stock', formatter: (c) => { c.getElement().classList.toggle('neg', c.getValue() < 0); return num(c.getValue()); } },
@@ -1587,7 +1594,7 @@ function applyInventoryFilter() {
     if (f === 'uncounted' && r.counted) return false;
     if (f === 'diff' && !r.diff) return false;
     if (!q.length) return true;
-    const h = hay(r, [r.code, r.designation, r.barcode, r.unit]);
+    const h = hay(r, [r.code, r.designation, r.barcode, r.supplier_code, r.unit]);
     return q.every((test) => test(h));
   });
   updateInventoryInfo();
